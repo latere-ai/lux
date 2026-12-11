@@ -6,6 +6,14 @@ refused before it is pushed.
 
 ## Unreleased
 
+### Changed
+
+- Built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix GO-2026-7037,
+  GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052.
+  The build image is now pinned to a Go 1.27.5 image. Its pin had stayed on Go
+  1.27.1 since September, so the earlier toolchain updates never reached the
+  released binary.
+
 ## v0.25.0 - 2026-11-16
 
 ### Changed
@@ -809,7 +817,6 @@ refused before it is pushed.
 - Exact Key disable remains available after reference permissions or issuance
   ceilings are withdrawn, references are removed, or the Key expires. It retains
   normal update authorization and version checks.
-
 
 ## v0.4.1 - 2026-09-19
 
