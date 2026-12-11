@@ -7,7 +7,7 @@
 # attested; its runtime stage is this one, byte for byte between the two
 # markers, which TestRuntimeStagesMatch compares.
 
-FROM golang:1.27-alpine@sha256:cf6fca6641884b8433441b2b0652976f975e1d0fdd26d177eaaf8596087f3125 AS build
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
