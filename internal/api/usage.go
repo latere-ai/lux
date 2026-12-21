@@ -37,16 +37,13 @@ import (
 // to render, so the cap is above a list's.
 const maxRecordLimit = 1000
 
-// sourceMemory is the record set this build reads: the replica's own
-// ring of the last records per Key. The other source, the durable and
-// installation-wide archive, arrives with the request log exporter of
-// spec 012, which is what makes the answer span the replicas.
+// sourceMemory is the record set of an installation without a request
+// log exporter: the replica's own ring of the last records per Key, so an
+// answer covers one replica.
 const sourceMemory = "memory"
 
-// sourceArchive is the other value the source member takes, named in
-// the OpenAPI document because a client reads the member either way:
-// the durable, installation-wide record set of spec 012's request log,
-// which no build answers until its exporter lands.
+// sourceArchive is the record set of an installation with a request log
+// exporter: the durable one of spec 012, which spans the replicas.
 const sourceArchive = "archive"
 
 // usageResponse is GET /v1/usage: the rows, never null, and no page,

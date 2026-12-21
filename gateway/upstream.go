@@ -55,9 +55,10 @@ var (
 	// link-local, unique-local, or private, without
 	// LUX_UPSTREAM_ALLOW_PRIVATE.
 	ErrPrivateAddress = errors.New("gateway: the host resolves to no address outside the private ranges")
-	// ErrTunneled is a tunnel: true Provider, whose client is the
-	// carrier transport of spec 013 and is not in this build.
-	ErrTunneled = errors.New("gateway: a tunneled Provider has no client in this build")
+	// ErrTunneled is a tunnel: true Provider, which has no address to dial:
+	// its client is the carrier transport of spec 013, from another
+	// ClientSource.
+	ErrTunneled = errors.New("gateway: a tunneled Provider has no client to dial it with")
 )
 
 // ClientOptions is what NewClientSource builds every client under: the

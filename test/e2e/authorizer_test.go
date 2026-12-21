@@ -101,10 +101,9 @@ func expectUnavailable(t *testing.T, public, token, name string) {
 
 // TestE2ECheckAgainstTheStubs: the stub authorizer denies authz.ProbeID
 // whatever rules are set, so the authorizer row of luxd check passes
-// against it. luxd check is spec 017's and not in this build; the row's
-// call, auth.Authorizer.Check over the shared client, is made here
-// against the stub as a process, with an allow-everything table in
-// force.
+// against it. The row's call, auth.Authorizer.Check over the shared
+// client, is made here against the stub as a process, with an
+// allow-everything table in force.
 func TestE2ECheckAgainstTheStubs(t *testing.T) {
 	s := startStubs(t)
 	authorizer := s.urls["authorizer"]

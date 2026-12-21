@@ -13,8 +13,7 @@ import (
 )
 
 // TestStoreConformance runs the suite against the memory store, which
-// is what measures the suite's own coverage and proves it passes on the
-// one implementation this phase builds.
+// is what measures the suite's own coverage without a database.
 func TestStoreConformance(t *testing.T) {
 	Run(t, func(*testing.T) store.Store { return memory.New() })
 }

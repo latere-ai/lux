@@ -110,9 +110,10 @@ type Router interface {
 // Reservation is what stage 7 of the pipeline asks the Limiter to admit:
 // the Key, the Model the request resolved to, or nil with Opaque set on
 // an opaque route, and the token reservation of spec 007: InputTokens is
-// the estimate over the decoded request on a translation, or the body's
-// length in bytes divided by four on a passthrough; OutputTokens is the
-// requested maximum output, or 1024 when the request names none. A count
+// the estimate over the decoded request, or the body's length in bytes
+// divided by four when no codec reads the body; OutputTokens is the
+// requested maximum output, or metering.DefaultOutputTokens when the
+// request names none. A count
 // and an opaque route reserve zero tokens and one request.
 type Reservation struct {
 	Key          *v1.Key

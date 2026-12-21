@@ -372,9 +372,9 @@ func TestLimiterRunAndFailures(t *testing.T) {
 	}
 }
 
-// TestCostOf: the cost arithmetic spec 009 states, as this package holds
-// it until metering.Cost lands: money per Per tokens, one rounding half
-// up over the whole sum, cached and cache-write tokens at their prices.
+// TestCostOf: the cost arithmetic spec 009 states: money per Per tokens,
+// one rounding half up over the whole sum, cached and cache-write tokens
+// at their prices.
 func TestCostOf(t *testing.T) {
 	money := func(s string) *v1.Money {
 		m, err := v1.ParseMoney(s)
