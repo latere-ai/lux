@@ -681,7 +681,9 @@ stream is committed and nil after; `Forward`, the handler of
 `ClientSource` answering a tunneled Provider with the carrier
 transport and every other from the clients; `Revoke`, which closes a
 deleted Provider's session with `provider_deleted` and tells the
-clients; `Drain`, which closes every session with `draining`; and the
+clients, on this replica at once and on the one that holds the session at
+its next heartbeat; `Drain`, which closes every session with `draining`;
+and the
 `lux_tunnel_sessions` gauge, which `New` registers over the same
 session map `Sessions` counts and `RegisterIdle` registers at a
 constant zero for a process that builds no `Gateway`, so the metric of

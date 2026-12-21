@@ -166,8 +166,9 @@ func (s *session) readFrames(ctx context.Context, body io.Reader) {
 
 // beat is one heartbeat: a fresh token, when carried, verified exactly as
 // at connect and made the session's expiry when it names the session's
-// subject; the registry row renewed; superseded when another session
-// took the row; and the acknowledgment queued.
+// subject; the session ended when its Provider is gone, which another
+// replica may have deleted; the registry row renewed; superseded when
+// another session took the row; and the acknowledgment queued.
 func (s *session) beat(ctx context.Context, token string) {
 	g := s.g
 	now := g.now()
@@ -189,6 +190,13 @@ func (s *session) beat(ctx context.Context, token string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	switch _, _, err := g.o.Store.Objects().Get(ctx, v1.KindProvider, s.provider.Status.ID); {
+	case errors.Is(err, store.ErrNotFound):
+		g.Revoke(s.provider.Status.ID)
+		return
+	case err != nil:
+		g.logger.ErrorContext(ctx, "tunnel: reading the session's Provider", "session", s.id, "provider", s.provider.Status.ID, "err", err)
+	}
 	held, err := g.o.Store.Tunnels().Heartbeat(ctx, s.provider.Status.ID, s.id, g.ttl)
 	switch {
 	case err != nil:

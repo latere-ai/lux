@@ -310,6 +310,32 @@ func TestDrainAndRevoke(t *testing.T) {
 	}
 }
 
+// TestProviderDeletedOnAnotherReplica: a Provider that another replica
+// deleted ends the session here at its next heartbeat, with the reason that
+// tells the agent to stop.
+func TestProviderDeletedOnAnotherReplica(t *testing.T) {
+	st := memory.New()
+	r := newReplica(t, st, replicaOptions{})
+	p := tunnelProvider(t, st, "laptop", nil)
+	s := openRaw(t, r, "laptop", r.mint("alice", time.Hour))
+	if _, err := r.g.Client(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Objects().Delete(t.Context(), v1.KindProvider, p.Status.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.heartbeat("")
+	if f, err := s.next(2 * time.Second); err != nil || f.Type != wire.TypeClose || f.Reason != wire.ReasonProviderDeleted {
+		t.Fatalf("the heartbeat after the delete was answered %+v, %v", f, err)
+	}
+	if _, err := st.Tunnels().Get(t.Context(), p.Status.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the row of a deleted Provider: %v", err)
+	}
+	if r.g.Sessions() != 0 {
+		t.Errorf("%d sessions held for a deleted Provider", r.g.Sessions())
+	}
+}
+
 // TestMissingHeartbeatsEndTheSession: an agent that stops heartbeating
 // is dropped after one TTL even though its stream is open, and a stale
 // row is re-registered rather than mistaken for a supersede.
