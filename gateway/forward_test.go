@@ -17,6 +17,7 @@ import (
 	"latere.ai/x/pkg/llmdialect/ir"
 
 	v1 "latere.ai/x/lux/manifest/v1"
+	"latere.ai/x/lux/metering"
 )
 
 // TestSameDialectSameBytes: a request through the /openai door to an
@@ -64,7 +65,7 @@ func TestSameDialectSameBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.limiter.last().InputTokens != want || w.limiter.last().OutputTokens != defaultOutputTokens {
+	if w.limiter.last().InputTokens != want || w.limiter.last().OutputTokens != metering.DefaultOutputTokens {
 		t.Errorf("passthrough reservation %+v, want the estimator's %d input tokens", w.limiter.last(), want)
 	}
 }

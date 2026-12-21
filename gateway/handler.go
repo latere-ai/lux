@@ -22,6 +22,7 @@ import (
 	"latere.ai/x/pkg/requestid"
 
 	v1 "latere.ai/x/lux/manifest/v1"
+	"latere.ai/x/lux/metering"
 )
 
 // The defaults of the two variables spec 004 owns, applied when Options
@@ -30,10 +31,6 @@ const (
 	DefaultMaxBodyBytes    int64 = 64 << 20
 	DefaultUpstreamTimeout       = 10 * time.Minute
 )
-
-// defaultOutputTokens is the output reservation of a request that names
-// no maximum, spec 007's 1024.
-const defaultOutputTokens = 1024
 
 // Handler is the data plane: one http.Handler mounted at the four doors.
 // It computes and drives; it holds no store, no identity, and no HTTP
@@ -532,7 +529,7 @@ func (c *call) reserve(ctx context.Context, res Reservation) *failure {
 	if !res.Opaque && !c.route.count() {
 		res.OutputTokens = c.probe.MaxTokens
 		if res.OutputTokens == 0 {
-			res.OutputTokens = defaultOutputTokens
+			res.OutputTokens = metering.DefaultOutputTokens
 		}
 		res.InputTokens = c.inputEstimate()
 	}
