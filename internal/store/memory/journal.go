@@ -84,6 +84,20 @@ func (j journal) Pending(ctx context.Context, limit int) ([]store.Event, error) 
 	return out, err
 }
 
+// PendingCount implements store.Journal.
+func (j journal) PendingCount(ctx context.Context) (int, error) {
+	n := 0
+	err := j.s.read(ctx, func(st *state) error {
+		for _, e := range st.journal {
+			if e.AckedAt.IsZero() {
+				n++
+			}
+		}
+		return nil
+	})
+	return n, err
+}
+
 // update replaces one row through fn, or answers ErrNotFound.
 func (j journal) update(ctx context.Context, id string, fn func(e *store.Event) bool) error {
 	return j.s.write(ctx, func(st *state) error {

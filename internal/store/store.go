@@ -279,6 +279,8 @@ type Journal interface {
 	// per object, each the oldest of its object, oldest first; an object
 	// whose oldest row is not yet due holds its later rows back.
 	Pending(ctx context.Context, limit int) ([]Event, error)
+	// PendingCount is the number of unacknowledged rows, due or not.
+	PendingCount(ctx context.Context) (int, error)
 	// Acknowledge, Defer, and Drop act on one row by id; a row that is
 	// not in the journal is ErrNotFound. Drop removes the row. Acknowledge
 	// moves a pending row only: a row that is already acknowledged keeps

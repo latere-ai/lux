@@ -328,6 +328,7 @@ type Journal interface {
 	// object, each the oldest of its object, oldest first; an object
 	// whose oldest row is not yet due holds its later rows back.
 	Pending(ctx context.Context, limit int) ([]Event, error)
+	PendingCount(ctx context.Context) (int, error) // the unacknowledged rows, due or not
 	// Acknowledge, Defer, and Drop act on one row; a row not in the
 	// journal is ErrNotFound. Drop removes the row, which is what lets
 	// Prune count it as settled.
@@ -501,7 +502,7 @@ Indexes, one per query shape:
 | `counters (expires_at) where expires_at is not null` | `Prune` |
 | `journal (object_id, seq)` | `ByObject`, and the per-object claim of `Pending` |
 | `journal (gseq)` | `Since`, the Key cache's tail and the discovery tail |
-| `journal (next_attempt_at) where acked_at is null` | `Pending` |
+| `journal (next_attempt_at) where acked_at is null` | `Pending` and `PendingCount` |
 | `tunnels (provider_id)` | the primary key, read per request toward a tunneled Provider |
 | `usage_hourly (bucket)` and the primary key over the dimensions | the range query and the upsert |
 | the primary key of `usage_monthly`, and `(owner) where owner <> ''` on both usage tables | the roll-up's pages and fold, and the redaction of an owner ([038-usage-retention](.archive/038-usage-retention.md)) |

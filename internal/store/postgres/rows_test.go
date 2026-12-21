@@ -400,6 +400,8 @@ func TestPostgresQueriesUseIndexes(t *testing.T) {
 		_, err = st.Journal().Append(ctx, e)
 		must("Append", err)
 	}
+	_, err = st.Journal().PendingCount(ctx)
+	must("PendingCount", err)
 	_, err = st.Journal().Pending(ctx, 10)
 	must("Pending", err)
 	_, _, err = st.Journal().ByObject(ctx, p.Status.ID, store.Page{Limit: 1})

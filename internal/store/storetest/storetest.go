@@ -937,6 +937,13 @@ func pendingIsOnePerObject(t *testing.T, s store.Store) {
 	noErr(t, err, "Pending")
 	equal(t, len(pending), 2, "one per object")
 	equal(t, pending[0].ID+" "+pending[1].ID, "evt_a1 evt_b1", "the oldest of each, oldest first")
+	count := func(want int, what string) {
+		t.Helper()
+		n, err := s.Journal().PendingCount(ctx)
+		noErr(t, err, "PendingCount")
+		equal(t, n, want, what)
+	}
+	count(3, "every unacknowledged row is counted")
 	one, err := s.Journal().Pending(ctx, 1)
 	noErr(t, err, "Pending 1")
 	equal(t, len(one), 1, "the limit")
@@ -951,6 +958,7 @@ func pendingIsOnePerObject(t *testing.T, s store.Store) {
 	noErr(t, err, "Pending after the deferral")
 	equal(t, len(pending), 1, "a deferred row is not due")
 	equal(t, pending[0].ID, "evt_a2", "a2 alone")
+	count(2, "a deferred row is counted and an acknowledged one is not")
 	rows, _, err := s.Journal().ByObject(ctx, "key_b", store.Page{})
 	noErr(t, err, "ByObject b")
 	truth(t, rows[0].Attempts == 3 && rows[0].NextAttemptAt.After(time.Now()), "Defer wrote attempts and next")

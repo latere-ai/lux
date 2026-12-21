@@ -283,11 +283,11 @@ func (j brokenJournal) Drop(ctx context.Context, id string) error {
 	return j.Journal.Drop(ctx, id)
 }
 
-func (j brokenJournal) Since(ctx context.Context, after int64, limit int) ([]store.Event, error) {
-	if j.fail["Journal.Since"] {
-		return nil, errBroken
+func (j brokenJournal) PendingCount(ctx context.Context) (int, error) {
+	if j.fail["Journal.PendingCount"] {
+		return 0, errBroken
 	}
-	return j.Journal.Since(ctx, after, limit)
+	return j.Journal.PendingCount(ctx)
 }
 
 type brokenLeases struct {

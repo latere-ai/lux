@@ -313,26 +313,13 @@ func (w *Worker) remember(since time.Time) {
 	w.since = since
 }
 
-// count reads the journal in pages and notes how many rows are not yet
-// acknowledged, the value of the pending gauge.
+// count notes how many rows are not yet acknowledged, the value of the
+// pending gauge.
 func (w *Worker) count(ctx context.Context) {
-	const page = 500
-	n, after := 0, int64(0)
-	for {
-		rows, err := w.o.Store.Journal().Since(ctx, after, page)
-		if err != nil {
-			w.o.Logger.ErrorContext(ctx, "events: counting the pending rows", "err", err)
-			return
-		}
-		for _, r := range rows {
-			if r.AckedAt.IsZero() {
-				n++
-			}
-		}
-		if len(rows) < page {
-			break
-		}
-		after = rows[len(rows)-1].GSeq
+	n, err := w.o.Store.Journal().PendingCount(ctx)
+	if err != nil {
+		w.o.Logger.ErrorContext(ctx, "events: counting the pending rows", "err", err)
+		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()

@@ -329,6 +329,13 @@ func (j iJournal) Pending(ctx context.Context, limit int) ([]Event, error) {
 	return events, err
 }
 
+func (j iJournal) PendingCount(ctx context.Context) (int, error) {
+	ctx, done := j.s.begin(ctx, "Journal.PendingCount", "")
+	n, err := j.Journal.PendingCount(ctx)
+	done(err)
+	return n, err
+}
+
 func (j iJournal) Acknowledge(ctx context.Context, id string) error {
 	ctx, done := j.s.begin(ctx, "Journal.Acknowledge", "")
 	err := j.Journal.Acknowledge(ctx, id)

@@ -43,6 +43,10 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **The event worker no longer reads the whole journal every second.** With
+  `LUX_EVENTS_URL` set, it read every event ever written to count the ones that
+  wait for delivery, so the load on the database grew with the installation's
+  age. It now asks for the count alone.
 - **`luxd` starts while another replica deletes a Provider.** A Provider deleted
   while the starting replica read the stored credentials made the start fail.
 - **`lux serve` stays up while the gateway is rolled out.** A reconnect that met

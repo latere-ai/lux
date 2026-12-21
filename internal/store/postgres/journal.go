@@ -124,6 +124,19 @@ func (j journal) Pending(ctx context.Context, limit int) ([]store.Event, error) 
 	return out, nil
 }
 
+// PendingCount implements store.Journal. The index journal_due holds the
+// unacknowledged rows alone, so the count reads none of the acknowledged.
+func (j journal) PendingCount(ctx context.Context) (int, error) {
+	var n int
+	err := j.s.read(ctx, func(q querier) error {
+		return q.QueryRow(ctx, `SELECT count(*) FROM journal WHERE acked_at IS NULL`).Scan(&n)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("postgres: Journal.PendingCount: %w", err)
+	}
+	return n, nil
+}
+
 // update runs one statement over one row and answers ErrNotFound when
 // no row moved.
 func (j journal) update(ctx context.Context, what, sql string, args ...any) error {

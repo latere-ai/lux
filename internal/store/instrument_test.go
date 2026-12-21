@@ -83,6 +83,7 @@ func TestStoreOperationsAreCounted(t *testing.T) {
 			return err
 		}},
 		{"Journal.Pending", store.ResultOK, func() error { _, err := s.Journal().Pending(ctx, 0); return err }},
+		{"Journal.PendingCount", store.ResultOK, func() error { _, err := s.Journal().PendingCount(ctx); return err }},
 		{"Journal.Defer", store.ResultOK, func() error { return s.Journal().Defer(ctx, "evt_1", 1, time.Now()) }},
 		{"Journal.ByObject", store.ResultOK, func() error { _, _, err := s.Journal().ByObject(ctx, "key_1", store.Page{}); return err }},
 		{"Journal.Since", store.ResultOK, func() error { _, err := s.Journal().Since(ctx, 0, 0); return err }},

@@ -14,6 +14,8 @@ import (
 
 	"latere.ai/x/pkg/metrics"
 	"latere.ai/x/pkg/retry"
+
+	"latere.ai/x/lux/internal/store"
 )
 
 // TestRetryIsResigned: a sink that fails once receives the event again
@@ -92,6 +94,43 @@ func TestDeliveryIsOrderedPerObject(t *testing.T) {
 		t.Fatalf("pending %d", w.Pending())
 	}
 	h.sink.verified(t)
+}
+
+// unread is a store whose journal fails the test when its rows are read
+// rather than asked for by what they are.
+type unread struct {
+	store.Store
+	t *testing.T
+}
+
+func (u unread) Journal() store.Journal { return unreadJournal{u.Store.Journal(), u.t} }
+
+type unreadJournal struct {
+	store.Journal
+	t *testing.T
+}
+
+func (j unreadJournal) Since(ctx context.Context, after int64, limit int) ([]store.Event, error) {
+	j.t.Error("the worker read the journal's rows")
+	return j.Journal.Since(ctx, after, limit)
+}
+
+// TestPendingIsCountedByTheStore: the gauge counts the rows that wait, due
+// or not, and a tick does not read the acknowledged ones, which stay in the
+// journal and only grow in number.
+func TestPendingIsCountedByTheStore(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	w := h.worker("a", unread{h.st, t}, nil)
+	h.append(t, "evt_a1", "key_a")
+	tick(ctx, w)
+	h.sink.failFirst(1, http.StatusBadGateway, "")
+	h.append(t, "evt_b1", "key_b")
+	h.append(t, "evt_b2", "key_b")
+	tick(ctx, w)
+	if w.Pending() != 2 || !strings.Contains(h.scrape(), "lux_events_pending 2") {
+		t.Fatalf("pending %d\n%s", w.Pending(), h.scrape())
+	}
 }
 
 // TestDeliveryResumesFromTheJournal: a restart with a store resumes an
@@ -322,7 +361,7 @@ func TestWorkerStoreFailures(t *testing.T) {
 	if rows := h.rows(t, "key_a"); rows[0].Attempts != 0 {
 		t.Fatal("a failed Defer wrote attempts")
 	}
-	expectLog("Journal.Since", "events: counting the pending rows")
+	expectLog("Journal.PendingCount", "events: counting the pending rows")
 	if rows := h.rows(t, "key_a"); rows[0].Attempts != 1 || rows[0].NextAttemptAt.Sub(h.c.Now()) != time.Minute {
 		t.Fatalf("the policy's delay: %+v", rows[0])
 	}
