@@ -24,11 +24,11 @@ const (
 )
 
 // Tokens is the record's token block: what the upstream reported, or
-// the estimate when it reported nothing, every count an int64. Input
+// the estimate where it reported nothing, every count an int64. Input
 // is the count billed at the input price and excludes CachedInput on
 // every dialect; Reasoning is inside Output already and is carried for
-// reporting, never as a term in the cost; Estimated marks the whole
-// block as the estimator's rather than a tokenizer's.
+// reporting, never as a term in the cost; Estimated marks a block with
+// a count of the estimator's in it rather than a tokenizer's.
 type Tokens struct {
 	Input       int64 `json:"input"`
 	Output      int64 `json:"output"`

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"latere.ai/x/pkg/llmdialect/tokencount"
 	"latere.ai/x/pkg/metrics"
 
 	"latere.ai/x/lux/gateway"
@@ -437,8 +438,8 @@ func TestCachedInputIsNotBilledTwice(t *testing.T) {
 
 // TestEstimatedTokensAreMarked: an upstream that reports no usage
 // yields estimated true, an input count from the estimator, and an
-// output count of zero; a token count no upstream answers is a record
-// with zero tokens and no price.
+// output count from the length of the answer; a token count no upstream
+// answers is a record with zero tokens and no price.
 func TestEstimatedTokensAreMarked(t *testing.T) {
 	h := newHarness(t)
 	p := h.plane(t, nil)
@@ -449,10 +450,10 @@ func TestEstimatedTokensAreMarked(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 	r := p.records(t)[0]
-	if !r.Tokens.Estimated || r.Tokens.Input <= 0 || r.Tokens.Output != 0 || r.Tokens.CachedInput != 0 {
+	if !r.Tokens.Estimated || r.Tokens.Input <= 0 || r.Tokens.Output != tokencount.Bytes(int64(len(canaryCompletion))) || r.Tokens.CachedInput != 0 {
 		t.Fatalf("tokens = %+v", r.Tokens)
 	}
-	if !r.Cost.Priced || r.Cost.Amount != r.Tokens.Input*10_000 {
+	if !r.Cost.Priced || r.Cost.Amount != r.Tokens.Input*10_000+r.Tokens.Output*20_000 {
 		t.Fatalf("an estimated record's cost = %+v", r.Cost)
 	}
 	// A count route toward an openai Provider is answered from the

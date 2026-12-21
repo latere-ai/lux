@@ -22,10 +22,10 @@ const (
 	StatusFailed  Status = "failed"
 )
 
-// Tokens is what the upstream reported, or the estimate when it reported
+// Tokens is what the upstream reported, or the estimate where it reported
 // nothing. Input excludes CachedInput on every dialect; Reasoning is
-// carried for reporting and is inside Output already. Estimated marks
-// the whole block as the estimator's rather than a tokenizer's.
+// carried for reporting and is inside Output already. Estimated marks a
+// block with a count of the estimator's in it rather than a tokenizer's.
 type Tokens struct {
 	Input       int64
 	Output      int64
@@ -36,17 +36,23 @@ type Tokens struct {
 }
 
 // tokensOf is the record's block for what the bridge read off an answer:
-// the counts the upstream reported, or the estimate of the input when it
-// reported none, which a stream does that ended before its usage. A count
+// the counts the upstream reported, and the estimates of the input and of
+// the output that was delivered when it reported none. A stream that did
+// not end whole may have reported a first output count and no last one, so
+// its output is the larger of the count and the estimate. A count route
 // records zero tokens.
-func (c *call) tokensOf(u bridge.Usage) Tokens {
-	switch {
-	case c.route.count():
+func (c *call) tokensOf(u bridge.Usage, whole bool) Tokens {
+	if c.route.count() {
 		return Tokens{}
-	case !u.Reported:
-		return Tokens{Input: c.inputEstimate(), Estimated: true}
 	}
-	return Tokens{Input: u.Input, Output: u.Output, CachedInput: u.CachedInput, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning}
+	t := Tokens{Input: u.Input, Output: u.Output, CachedInput: u.CachedInput, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning}
+	if !u.Reported {
+		t.Input, t.Estimated = c.inputEstimate(), true
+	}
+	if (!u.Reported || !whole) && u.OutputEstimate > t.Output {
+		t.Output, t.Estimated = u.OutputEstimate, true
+	}
+	return t
 }
 
 // Attempt is one target tried, in order.
