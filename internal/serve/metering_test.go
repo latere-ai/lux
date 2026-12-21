@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
 	"latere.ai/x/lux/metering"
@@ -167,7 +168,7 @@ func TestSoftBudgetContinues(t *testing.T) {
 		}
 		l.Flush(ctx)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted events in one window, want 1", n)
 	}
 	h.advance(time.Hour)
@@ -177,7 +178,7 @@ func TestSoftBudgetContinues(t *testing.T) {
 		}
 		l.Flush(ctx)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 2 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 2 {
 		t.Fatalf("%d budget.exhausted events over two windows, want 2", n)
 	}
 }
@@ -231,7 +232,7 @@ func TestExhaustedMarkerIsClaimedOnce(t *testing.T) {
 			t.Fatalf("a replica admitted past the amount: %+v", ref)
 		}
 	}
-	if n := len(h.events(t, eventKeyExhausted)); n != 1 {
+	if n := len(h.events(t, events.KeyExhausted)); n != 1 {
 		t.Fatalf("%d key.exhausted events from six refusing replicas, want 1", n)
 	}
 }

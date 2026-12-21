@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/internal/store/memory"
@@ -19,7 +20,7 @@ import (
 func TestObjectOwnersAnswerTheOwnerPolicy(t *testing.T) {
 	st := memory.New()
 	ctx := t.Context()
-	b := &v1.Budget{Metadata: v1.ObjectMeta{Name: "team"}, Status: v1.BudgetStatus{ID: v1.NewID(v1.PrefixBudget, now(), nil), Owner: subject, Warnings: []string{}}}
+	b := &v1.Budget{Metadata: v1.ObjectMeta{Name: "team"}, Status: v1.BudgetStatus{ID: v1.NewID(v1.PrefixBudget, time.Now(), nil), Owner: subject, Warnings: []string{}}}
 	if _, err := st.Objects().Put(ctx, b, 0); err != nil {
 		t.Fatal(err)
 	}

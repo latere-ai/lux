@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
@@ -280,14 +281,14 @@ func TestLimiterRunAndFailures(t *testing.T) {
 	if ref := spendOne(t, l, tiny, p); ref == nil || ref.Code != gateway.CodeSpendExceeded {
 		t.Fatalf("with a broken marker = %+v", ref)
 	}
-	if strings.Count(h.logged(), "limits: raising the event") != 1 || len(h.events(t, eventKeyExhausted)) != 0 {
+	if strings.Count(h.logged(), "limits: raising the event") != 1 || len(h.events(t, events.KeyExhausted)) != 0 {
 		t.Fatalf("a broken marker: log:\n%s", h.logged())
 	}
 	fail["Counters.AddMarker"] = false
 	// So is an event the journal refuses.
 	fail["Journal.Append"] = true
 	spendOne(t, l, tiny, p)
-	if strings.Count(h.logged(), "limits: raising the event") != 2 || len(h.events(t, eventKeyExhausted)) != 0 {
+	if strings.Count(h.logged(), "limits: raising the event") != 2 || len(h.events(t, events.KeyExhausted)) != 0 {
 		t.Fatalf("a broken journal: log:\n%s", h.logged())
 	}
 	fail["Journal.Append"] = false

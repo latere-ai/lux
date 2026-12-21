@@ -15,6 +15,7 @@ import (
 	"latere.ai/x/pkg/ratelimit"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
@@ -114,9 +115,9 @@ func (h *harness) counter(t *testing.T, key string) int64 {
 }
 
 // eventData decodes one event's data block.
-func eventData(t *testing.T, e store.Event) (eventRecord, map[string]any) {
+func eventData(t *testing.T, e store.Event) (events.Record, map[string]any) {
 	t.Helper()
-	var rec eventRecord
+	var rec events.Record
 	if err := json.Unmarshal(e.Payload, &rec); err != nil {
 		t.Fatal(err)
 	}
@@ -524,24 +525,24 @@ func TestExhaustionIsAnnouncedOnce(t *testing.T) {
 		}
 	}
 	drive(limited, gateway.CodeSpendExceeded)
-	if n := len(h.events(t, eventKeyExhausted)); n != 1 {
+	if n := len(h.events(t, events.KeyExhausted)); n != 1 {
 		t.Fatalf("%d key.exhausted events, want 1", n)
 	}
-	rec, data := eventData(t, h.events(t, eventKeyExhausted)[0])
-	if rec.Reason != reasonLimit || rec.Subject != "" || rec.Object.Kind != v1.KindKey || rec.Object.ID != limited.Status.ID || rec.Object.Name != "limited" {
+	rec, data := eventData(t, h.events(t, events.KeyExhausted)[0])
+	if rec.Reason != events.ReasonLimit || rec.Subject != "" || rec.Object.Kind != v1.KindKey || rec.Object.ID != limited.Status.ID || rec.Object.Name != "limited" {
 		t.Fatalf("event = %+v", rec)
 	}
 	if data["window"] != "1h" || data["amount"] != "0.05" || data["spent"] != "0.05" || data["currency"] != "USD" || data["resetsAt"] == nil {
 		t.Fatalf("data = %v", data)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 0 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 0 {
 		t.Fatalf("the hard Budget at five of ten cents raised %d events", n)
 	}
 	drive(free, gateway.CodeBudgetExhausted)
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted events, want 1", n)
 	}
-	rec, data = eventData(t, h.events(t, eventBudgetExhausted)[0])
+	rec, data = eventData(t, h.events(t, events.BudgetExhausted)[0])
 	if rec.Object.Kind != v1.KindBudget || rec.Object.ID != hard.Status.ID || data["hard"] != true || data["amount"] != "0.1" || data["spent"] != "0.1" {
 		t.Fatalf("budget event = %+v %v", rec, data)
 	}
@@ -554,11 +555,11 @@ func TestExhaustionIsAnnouncedOnce(t *testing.T) {
 	}
 	flushAll()
 	flushAll()
-	events := h.events(t, eventBudgetExhausted)
-	if len(events) != 2 {
-		t.Fatalf("%d budget.exhausted events after the soft Budget, want 2", len(events))
+	raised := h.events(t, events.BudgetExhausted)
+	if len(raised) != 2 {
+		t.Fatalf("%d budget.exhausted events after the soft Budget, want 2", len(raised))
 	}
-	rec, data = eventData(t, events[1])
+	rec, data = eventData(t, raised[1])
 	if rec.Object.ID != soft.Status.ID || data["hard"] != false || data["amount"] != "0.03" {
 		t.Fatalf("soft event = %+v %v", rec, data)
 	}
@@ -577,7 +578,7 @@ func TestExhaustionIsAnnouncedOnce(t *testing.T) {
 	// The next window announces again, once.
 	h.advance(time.Hour)
 	drive(limited, gateway.CodeSpendExceeded)
-	if n := len(h.events(t, eventKeyExhausted)); n != 2 {
+	if n := len(h.events(t, events.KeyExhausted)); n != 2 {
 		t.Fatalf("%d key.exhausted events after the reset, want 2", n)
 	}
 }
@@ -642,7 +643,7 @@ func TestExhaustionIsAnnouncedAfterAFailure(t *testing.T) {
 	}
 	refused(t.Context())
 	l.Flush(t.Context())
-	if n := len(h.events(t, eventKeyExhausted)) + len(h.events(t, eventBudgetExhausted)); n != 0 {
+	if n := len(h.events(t, events.KeyExhausted)) + len(h.events(t, events.BudgetExhausted)); n != 0 {
 		t.Fatalf("%d events through a broken journal", n)
 	}
 	st.fail["Journal.Append"] = false
@@ -650,7 +651,7 @@ func TestExhaustionIsAnnouncedAfterAFailure(t *testing.T) {
 	hangUp()
 	refused(gone)
 	l.Flush(t.Context())
-	if keys, budgets := len(h.events(t, eventKeyExhausted)), len(h.events(t, eventBudgetExhausted)); keys != 1 || budgets != 1 {
+	if keys, budgets := len(h.events(t, events.KeyExhausted)), len(h.events(t, events.BudgetExhausted)); keys != 1 || budgets != 1 {
 		t.Fatalf("%d key.exhausted and %d budget.exhausted events once the journal answers, want 1 and 1", keys, budgets)
 	}
 }
@@ -829,13 +830,13 @@ func TestSoftBudget(t *testing.T) {
 			t.Fatalf("request %d under a soft Budget: %v", i+1, ref)
 		}
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 0 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 0 {
 		t.Fatalf("%d events before the flush", n)
 	}
 	for range 3 {
 		l.Flush(ctx)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted events, want 1", n)
 	}
 	if ref := spendOne(t, l, k, p); ref != nil {
@@ -862,7 +863,7 @@ func TestSoftBudget(t *testing.T) {
 	}
 	h.advance(time.Hour)
 	l.Flush(ctx)
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d events after a window that never filled", n)
 	}
 }

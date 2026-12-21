@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -56,11 +57,11 @@ func TestTunnelLossIsUnreachableWithinTheTTL(t *testing.T) {
 			if job.View(p.Status.ID) != v1.HealthUnreachable {
 				t.Fatalf("no row: view %s", job.View(p.Status.ID))
 			}
-			unreachable := h.events(t, eventProviderUnreachable)
+			unreachable := h.events(t, events.ProviderUnreachable)
 			if len(unreachable) != 1 {
 				t.Fatalf("%d provider.unreachable events after the first tick", len(unreachable))
 			}
-			var rec eventRecord
+			var rec events.Record
 			if err := json.Unmarshal(unreachable[0].Payload, &rec); err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +73,7 @@ func TestTunnelLossIsUnreachableWithinTheTTL(t *testing.T) {
 			}
 			// A second tick with no row writes nothing new.
 			job.Tick(ctx)
-			if len(h.events(t, eventProviderUnreachable)) != 1 {
+			if len(h.events(t, events.ProviderUnreachable)) != 1 {
 				t.Fatal("the loss was raised twice")
 			}
 
@@ -98,7 +99,7 @@ func TestTunnelLossIsUnreachableWithinTheTTL(t *testing.T) {
 			if want := map[v1.HealthMode]int{v1.HealthProbe: 1, v1.HealthPassive: 0, v1.HealthNone: 0}[mode]; up.count() != want {
 				t.Fatalf("%d probes with a row under %s, want %d", up.count(), mode, want)
 			}
-			healthy := h.events(t, eventProviderHealthy)
+			healthy := h.events(t, events.ProviderHealthy)
 			if len(healthy) != 1 {
 				t.Fatalf("%d provider.healthy events", len(healthy))
 			}
@@ -127,8 +128,8 @@ func TestTunnelLossIsUnreachableWithinTheTTL(t *testing.T) {
 			if got.Status.Health.State != v1.HealthUnreachable || got.Status.Tunnel.State != v1.TunnelDisconnected || !got.Status.Tunnel.Since.Equal(h.clock()) {
 				t.Fatalf("lapsed: health = %+v tunnel = %+v", got.Status.Health, got.Status.Tunnel)
 			}
-			if len(h.events(t, eventProviderUnreachable)) != 2 || up.count() != probes {
-				t.Fatalf("lapsed: %d unreachable events, %d probes", len(h.events(t, eventProviderUnreachable)), up.count())
+			if len(h.events(t, events.ProviderUnreachable)) != 2 || up.count() != probes {
+				t.Fatalf("lapsed: %d unreachable events, %d probes", len(h.events(t, events.ProviderUnreachable)), up.count())
 			}
 			if *h.models(t, "")["laptop/llama3.1"].Status.Available {
 				t.Fatal("lapsed: the target is still selectable")

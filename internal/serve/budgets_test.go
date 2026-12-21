@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
 	"latere.ai/x/lux/metering"
@@ -80,7 +81,7 @@ func TestSeveralBudgets(t *testing.T) {
 	if err := RenderBudget(ctx, h.st, week, h.clock()); err != nil || *week.Status.Keys != 1 {
 		t.Fatalf("the week's keys = %v, %v", week.Status.Keys, err)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted rows, want the week's one", n)
 	}
 	// Two weeks on, still in September, the month holds four cents and
@@ -122,7 +123,7 @@ func TestSeveralBudgetsRetryAfter(t *testing.T) {
 	if ref == nil || ref.RetryAfter != weekReset.Sub(h.clock()) || !strings.Contains(ref.Detail, "Budget hour") || !strings.Contains(ref.Detail, "Budget week") {
 		t.Fatalf("two refusing Budgets = %+v", ref)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 2 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 2 {
 		t.Fatalf("%d budget.exhausted rows, want one per refusing Budget", n)
 	}
 	lifelong, _ := h.key(t, "lifelong", drawsAll(hour, life))
@@ -200,7 +201,7 @@ func TestSixBudgets(t *testing.T) {
 		t.Errorf("Retry-After = %s, want the sixth's reset in %s", ref.RetryAfter, reset.Sub(h.clock()))
 	}
 	holds("refused", 2*cent)
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Errorf("%d budget.exhausted rows, want the sixth's one", n)
 	}
 	if err := RenderKey(ctx, h.st, k, h.clock()); err != nil || k.Status.State != v1.KeyExhausted {
@@ -232,7 +233,7 @@ func TestBudgetAmountRaisedRearms(t *testing.T) {
 	if ref := spendOne(t, l, k, p); ref == nil {
 		t.Fatal("the raised amount was passed")
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 2 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 2 {
 		t.Fatalf("%d budget.exhausted rows, want one per amount", n)
 	}
 }
@@ -283,7 +284,7 @@ func TestBudgetRestart(t *testing.T) {
 	if ref := spendOne(t, l, k, p); ref == nil {
 		t.Fatal("the restarted window was passed")
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 2 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 2 {
 		t.Fatalf("%d budget.exhausted rows, want one before and one after the restart", n)
 	}
 	// A restart before the current window changes nothing.

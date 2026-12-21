@@ -21,6 +21,7 @@ import (
 	"latere.ai/x/pkg/metrics"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/secrets"
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/manifest"
@@ -453,7 +454,7 @@ func TestDiscoveryShapeUpdateIsJournaled(t *testing.T) {
 	d.acquire(ctx)
 	d.Tick(ctx)
 	cache, snap := h.replica(t, h.st)
-	if n := len(h.events(t, eventModelUpdated)); n != 0 {
+	if n := len(h.events(t, events.ModelUpdated)); n != 0 {
 		t.Fatalf("%d model.updated rows before any change", n)
 	}
 	p = h.get(t, p.Status.ID)
@@ -462,17 +463,17 @@ func TestDiscoveryShapeUpdateIsJournaled(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Tick(ctx)
-	rows := h.events(t, eventModelUpdated)
+	rows := h.events(t, events.ModelUpdated)
 	if len(rows) != 1 {
 		t.Fatalf("%d model.updated rows, want 1", len(rows))
 	}
-	var rec eventRecord
+	var rec events.Record
 	if err := json.Unmarshal(rows[0].Payload, &rec); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := rec.Data.(map[string]any)
 	paths, _ := data["paths"].([]any)
-	if rec.Reason != reasonDiscovery || rec.Subject != "" || rec.Object.Kind != v1.KindModel || len(paths) != 1 || paths[0] != "metadata.labels.tenant" {
+	if rec.Reason != events.ReasonDiscovery || rec.Subject != "" || rec.Object.Kind != v1.KindModel || len(paths) != 1 || paths[0] != "metadata.labels.tenant" {
 		t.Fatalf("event = %+v", rec)
 	}
 	cache.Tail(ctx)
@@ -482,7 +483,7 @@ func TestDiscoveryShapeUpdateIsJournaled(t *testing.T) {
 	}
 	// An unchanged list journals nothing more.
 	d.Tick(ctx)
-	if n := len(h.events(t, eventModelUpdated)); n != 1 {
+	if n := len(h.events(t, events.ModelUpdated)); n != 1 {
 		t.Fatalf("%d model.updated rows after an unchanged list", n)
 	}
 }
@@ -1003,7 +1004,7 @@ func TestLateCorrectionAfterOutage(t *testing.T) {
 	} else if ref.Code != gateway.CodeBudgetExhausted {
 		t.Fatalf("the other replica = %+v", ref)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted rows, want 1", n)
 	}
 }

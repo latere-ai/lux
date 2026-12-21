@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -42,7 +43,7 @@ func TestDiscoveryAddsAndRemoves(t *testing.T) {
 	if s := h.get(t, p.Status.ID).Status.Discovered; s == nil || s.Count != 3 || !s.At.Equal(h.clock()) || len(s.Warnings) != 0 {
 		t.Fatalf("status.discovered = %+v", s)
 	}
-	if n := len(h.events(t, eventModelDiscovered)); n != 3 {
+	if n := len(h.events(t, events.ModelDiscovered)); n != 3 {
 		t.Fatalf("%d model.discovered events, want 3", n)
 	}
 
@@ -56,14 +57,14 @@ func TestDiscoveryAddsAndRemoves(t *testing.T) {
 	if got["openai/gpt-5"].Status.Version != version {
 		t.Fatalf("an unchanged Model moved from version %d to %d", version, got["openai/gpt-5"].Status.Version)
 	}
-	if n := len(h.events(t, eventModelRemoved)); n != 1 {
+	if n := len(h.events(t, events.ModelRemoved)); n != 1 {
 		t.Fatalf("%d model.removed events, want 1", n)
 	}
-	var rec eventRecord
-	if err := json.Unmarshal(h.events(t, eventModelRemoved)[0].Payload, &rec); err != nil {
+	var rec events.Record
+	if err := json.Unmarshal(h.events(t, events.ModelRemoved)[0].Payload, &rec); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Reason != reasonDiscovery || rec.Object.Kind != v1.KindModel || rec.Subject != "" || !strings.HasPrefix(rec.ID, "evt_") {
+	if rec.Reason != events.ReasonDiscovery || rec.Object.Kind != v1.KindModel || rec.Subject != "" || !strings.HasPrefix(rec.ID, "evt_") {
 		t.Fatalf("event = %+v", rec)
 	}
 	if !strings.Contains(h.logged(), "discovery: listed") || strings.Contains(h.logged(), canary) {
@@ -233,28 +234,28 @@ func TestDiscoveryFollowsProviderChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	journal(eventProviderCreated, map[string]string{"dialect": "openai", "baseURL": url})
+	journal(events.ProviderCreated, map[string]string{"dialect": "openai", "baseURL": url})
 	waitUntil(t, "the list after provider.created", func() bool { return up.count() == 1 })
 	waitUntil(t, "the Provider's Models", func() bool { return len(h.models(t, string(v1.SourceDiscovered))) == 1 })
 
-	journal(eventProviderUpdated, []string{"spec.headers"})
+	journal(events.ProviderUpdated, []string{"spec.headers"})
 	journal("model.created", nil)
 	time.Sleep(50 * time.Millisecond)
 	if up.count() != 1 {
 		t.Fatalf("an unrelated update listed the Provider: %d requests", up.count())
 	}
-	journal(eventProviderUpdated, []string{"spec.timeout", "spec.baseURL"})
+	journal(events.ProviderUpdated, []string{"spec.timeout", "spec.baseURL"})
 	waitUntil(t, "the list after a baseURL change", func() bool { return up.count() == 2 })
-	journal(eventProviderUpdated, map[string]any{"paths": []string{"spec.credential.value"}})
+	journal(events.ProviderUpdated, map[string]any{"paths": []string{"spec.credential.value"}})
 	waitUntil(t, "the list after a credential change", func() bool { return up.count() == 3 })
 
 	// A Provider the journal names and the store no longer holds is
 	// skipped; one with discovery off is not listed.
-	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_gone", ObjectID: "prv_gone", Type: eventProviderCreated}); err != nil {
+	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_gone", ObjectID: "prv_gone", Type: events.ProviderCreated}); err != nil {
 		t.Fatal(err)
 	}
 	off := h.provider(t, "quiet", v1.DialectOpenAI, url, func(p *v1.Provider) { p.Spec.Discovery.Mode = v1.DiscoveryNone })
-	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_off", ObjectID: off.Status.ID, Type: eventProviderCreated}); err != nil {
+	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_off", ObjectID: off.Status.ID, Type: events.ProviderCreated}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -270,16 +271,16 @@ func TestRelist(t *testing.T) {
 		e    store.Event
 		want bool
 	}{
-		"created":               {store.Event{Type: eventProviderCreated}, true},
+		"created":               {store.Event{Type: events.ProviderCreated}, true},
 		"deleted":               {store.Event{Type: "provider.deleted"}, false},
-		"updated, no payload":   {store.Event{Type: eventProviderUpdated}, false},
-		"updated, bad payload":  {store.Event{Type: eventProviderUpdated, Payload: []byte("{")}, false},
-		"updated, no data":      {store.Event{Type: eventProviderUpdated, Payload: []byte(`{"type":"provider.updated"}`)}, false},
-		"updated, odd data":     {store.Event{Type: eventProviderUpdated, Payload: []byte(`{"data":42}`)}, false},
-		"updated, headers":      {store.Event{Type: eventProviderUpdated, Payload: []byte(`{"data":["spec.headers"]}`)}, false},
-		"updated, baseURL":      {store.Event{Type: eventProviderUpdated, Payload: []byte(`{"data":["spec.baseURL"]}`)}, true},
-		"updated, credential":   {store.Event{Type: eventProviderUpdated, Payload: []byte(`{"data":{"paths":["spec.credential.value"]}}`)}, true},
-		"updated, object paths": {store.Event{Type: eventProviderUpdated, Payload: []byte(`{"data":{"paths":["spec.timeout"]}}`)}, false},
+		"updated, no payload":   {store.Event{Type: events.ProviderUpdated}, false},
+		"updated, bad payload":  {store.Event{Type: events.ProviderUpdated, Payload: []byte("{")}, false},
+		"updated, no data":      {store.Event{Type: events.ProviderUpdated, Payload: []byte(`{"type":"provider.updated"}`)}, false},
+		"updated, odd data":     {store.Event{Type: events.ProviderUpdated, Payload: []byte(`{"data":42}`)}, false},
+		"updated, headers":      {store.Event{Type: events.ProviderUpdated, Payload: []byte(`{"data":["spec.headers"]}`)}, false},
+		"updated, baseURL":      {store.Event{Type: events.ProviderUpdated, Payload: []byte(`{"data":["spec.baseURL"]}`)}, true},
+		"updated, credential":   {store.Event{Type: events.ProviderUpdated, Payload: []byte(`{"data":{"paths":["spec.credential.value"]}}`)}, true},
+		"updated, object paths": {store.Event{Type: events.ProviderUpdated, Payload: []byte(`{"data":{"paths":["spec.timeout"]}}`)}, false},
 	} {
 		if got := relist(tc.e); got != tc.want {
 			t.Errorf("%s: relist = %v, want %v", name, got, tc.want)
@@ -549,7 +550,7 @@ func TestDiscoveredModelInheritsAndRefreshesLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := []byte(`{"data":{"paths":["metadata.labels.tenant"]}}`)
-	if !relist(store.Event{Type: eventProviderUpdated, Payload: payload}) {
+	if !relist(store.Event{Type: events.ProviderUpdated, Payload: payload}) {
 		t.Fatal("labels do not trigger rediscovery")
 	}
 	d.Tick(t.Context())

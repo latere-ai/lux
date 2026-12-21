@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
 	"latere.ai/x/lux/metering"
@@ -91,7 +92,7 @@ func TestZeroPricedModelOnASpentBudget(t *testing.T) {
 	if err := RenderKey(ctx, h.st, k, h.clock()); err != nil || k.Status.State != v1.KeyExhausted {
 		t.Fatalf("the Key renders %s, %v", k.Status.State, err)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted events, want the priced refusal's one", n)
 	}
 }

@@ -22,7 +22,7 @@
 // read-time status the API returns. For spec 011, LimitUnauthenticated is
 // the per-address bucket in front of both planes, keyed by the client
 // address pkg/clientip works out, ObjectOwners answers the owner policy
-// over the store, AppendEvent journals an event through internal/events, and
-// the Recorder prices every record of the doors and writes it (009).
+// over the store, and the Recorder prices every record of the doors and
+// writes it (009).
 // The /v1 handlers are internal/api's; cmd/luxd wires and nothing more.
 package serve

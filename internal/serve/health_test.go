@@ -17,6 +17,7 @@ import (
 	"latere.ai/x/pkg/metrics"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -188,7 +189,7 @@ func TestLocalHealthOnlyDowngrades(t *testing.T) {
 	if other.View(p.Status.ID) != v1.HealthUnreachable {
 		t.Fatalf("view after three failures = %s", other.View(p.Status.ID))
 	}
-	if n := len(h.events(t, eventProviderUnreachable)); n != 0 {
+	if n := len(h.events(t, events.ProviderUnreachable)); n != 0 {
 		t.Fatalf("a non-holder raised %d events", n)
 	}
 	// The published state falls to Unreachable; the other replica's
@@ -358,16 +359,16 @@ func TestUnreachableLeavesSelection(t *testing.T) {
 	}
 	// The unreachable event names how many targets left selection, and
 	// the recovery names how long it lasted.
-	events := h.events(t, eventProviderUnreachable)
-	if len(events) != 1 {
-		t.Fatalf("%d provider.unreachable events, want 1", len(events))
+	raised := h.events(t, events.ProviderUnreachable)
+	if len(raised) != 1 {
+		t.Fatalf("%d provider.unreachable events, want 1", len(raised))
 	}
-	var rec eventRecord
-	if err := json.Unmarshal(events[0].Payload, &rec); err != nil {
+	var rec events.Record
+	if err := json.Unmarshal(raised[0].Payload, &rec); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := rec.Data.(map[string]any)
-	if rec.Reason != reasonProbe || rec.Object.ID != down.Status.ID || rec.Object.Name != "down" || data["targets"] != float64(2) || !strings.Contains(data["lastError"].(string), "connection refused") {
+	if rec.Reason != events.ReasonProbe || rec.Object.ID != down.Status.ID || rec.Object.Name != "down" || data["targets"] != float64(2) || !strings.Contains(data["lastError"].(string), "connection refused") {
 		t.Fatalf("event = %+v", rec)
 	}
 	h.advance(time.Minute)
@@ -377,9 +378,9 @@ func TestUnreachableLeavesSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	job.Tick(t.Context())
-	var recovered *eventRecord
-	for _, e := range h.events(t, eventProviderHealthy) {
-		var rec eventRecord
+	var recovered *events.Record
+	for _, e := range h.events(t, events.ProviderHealthy) {
+		var rec events.Record
 		if err := json.Unmarshal(e.Payload, &rec); err != nil {
 			t.Fatal(err)
 		}
@@ -388,7 +389,7 @@ func TestUnreachableLeavesSelection(t *testing.T) {
 		}
 	}
 	if recovered == nil || recovered.Data.(map[string]any)["wasUnreachableFor"] != "1m0s" {
-		t.Fatalf("no provider.healthy for the recovery in %d events", len(h.events(t, eventProviderHealthy)))
+		t.Fatalf("no provider.healthy for the recovery in %d events", len(h.events(t, events.ProviderHealthy)))
 	}
 	if !*h.models(t, "")["only-down"].Status.Available {
 		t.Fatal("the recovered Provider's Model is still unavailable")
@@ -563,7 +564,7 @@ func TestRequestsDoNotWaitForTheHealthStatus(t *testing.T) {
 		t.Fatalf("published = %+v", got)
 	}
 	job.publishMoved(ctx)
-	if n := len(h.events(t, eventProviderUnreachable)); n != 1 {
+	if n := len(h.events(t, events.ProviderUnreachable)); n != 1 {
 		t.Fatalf("%d provider.unreachable events, want 1", n)
 	}
 

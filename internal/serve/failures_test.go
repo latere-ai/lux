@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -160,7 +161,7 @@ func TestDiscoverySurvivesStoreFailures(t *testing.T) {
 	}
 	// A Provider the journal names and the store cannot read.
 	p := h.provider(t, "openai", v1.DialectOpenAI, "http://127.0.0.1:1", nil)
-	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_1", ObjectID: p.Status.ID, Type: eventProviderCreated}); err != nil {
+	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_1", ObjectID: p.Status.ID, Type: events.ProviderCreated}); err != nil {
 		t.Fatal(err)
 	}
 	b = &broken{Store: h.st, fail: map[string]bool{"Objects.Get": true}}

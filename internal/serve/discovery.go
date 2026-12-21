@@ -22,13 +22,6 @@ import (
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
-// The journal events that make the lease holder list a Provider at once,
-// and the changed paths of an update that do.
-const (
-	eventProviderCreated = "provider.created"
-	eventProviderUpdated = "provider.updated"
-)
-
 // defaultTail is how often the lease holder reads the journal.
 const defaultTail = time.Second
 
@@ -270,9 +263,9 @@ func (d *Discovery) Tail(ctx context.Context) {
 // as an object whose paths member is one.
 func relist(e store.Event) bool {
 	switch e.Type {
-	case eventProviderCreated:
+	case events.ProviderCreated:
 		return true
-	case eventProviderUpdated:
+	case events.ProviderUpdated:
 	default:
 		return false
 	}
@@ -416,7 +409,7 @@ func (d *Discovery) apply(ctx context.Context, p *v1.Provider, candidates []cand
 				if err := tx.Objects().PutStatus(ctx, v1.KindModel, m.Status.ID, observedModel(m, stateOf)); err != nil {
 					return fmt.Errorf("writing the status of Model %s: %w", name, err)
 				}
-				if err := appendEvent(ctx, tx.Journal(), eventModelDiscovered, reasonDiscovery, m, map[string]any{"provider": p.Metadata.Name, "upstreamModel": c.name}, now, func() string { return d.o.NewID(v1.PrefixEvent) }); err != nil {
+				if err := appendEvent(ctx, tx.Journal(), events.ModelDiscovered, events.ReasonDiscovery, m, map[string]any{"provider": p.Metadata.Name, "upstreamModel": c.name}, now, func() string { return d.o.NewID(v1.PrefixEvent) }); err != nil {
 					return err
 				}
 				result.created++
@@ -427,7 +420,7 @@ func (d *Discovery) apply(ctx context.Context, p *v1.Provider, candidates []cand
 				}
 				// The row is what carries a changed target or price to every
 				// replica's catalog snapshot within the tail (spec 036).
-				if err := appendEvent(ctx, tx.Journal(), eventModelUpdated, reasonDiscovery, m, map[string]any{"paths": events.ChangedPaths(old, m)}, now, func() string { return d.o.NewID(v1.PrefixEvent) }); err != nil {
+				if err := appendEvent(ctx, tx.Journal(), events.ModelUpdated, events.ReasonDiscovery, m, map[string]any{"paths": events.ChangedPaths(old, m)}, now, func() string { return d.o.NewID(v1.PrefixEvent) }); err != nil {
 					return err
 				}
 				result.updated++
@@ -440,7 +433,7 @@ func (d *Discovery) apply(ctx context.Context, p *v1.Provider, candidates []cand
 			if err := tx.Objects().Delete(ctx, v1.KindModel, old.Status.ID); err != nil {
 				return fmt.Errorf("deleting Model %s: %w", old.Metadata.Name, err)
 			}
-			if err := appendEvent(ctx, tx.Journal(), eventModelRemoved, reasonDiscovery, old, map[string]any{"provider": p.Metadata.Name, "upstreamModel": upstreamName}, now, func() string { return d.o.NewID(v1.PrefixEvent) }); err != nil {
+			if err := appendEvent(ctx, tx.Journal(), events.ModelRemoved, events.ReasonDiscovery, old, map[string]any{"provider": p.Metadata.Name, "upstreamModel": upstreamName}, now, func() string { return d.o.NewID(v1.PrefixEvent) }); err != nil {
 				return err
 			}
 			result.removed++

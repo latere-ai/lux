@@ -16,6 +16,7 @@ import (
 	"latere.ai/x/pkg/ratelimit"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
@@ -324,7 +325,7 @@ const announceTimeout = 2 * time.Second
 func (l *Limiter) announceKey(ctx context.Context, k *v1.Key, spend *v1.Spend, resetsAt time.Time, spent v1.Money, now time.Time) {
 	marker := metering.MarkerKey(metering.CounterKey(metering.ScopeKeyExhausted, k.Status.ID, spend.Window, now, k.Status.CreatedAt), *spend.Amount)
 	data := map[string]any{"window": spend.Window, "amount": *spend.Amount, "spent": spent, "currency": spend.Currency}
-	l.announce(ctx, marker, resetsAt, eventKeyExhausted, k, data, now)
+	l.announce(ctx, marker, resetsAt, events.KeyExhausted, k, data, now)
 }
 
 // announceBudget raises budget.exhausted for the window, once, and reports
@@ -332,7 +333,7 @@ func (l *Limiter) announceKey(ctx context.Context, k *v1.Key, spend *v1.Spend, r
 func (l *Limiter) announceBudget(ctx context.Context, b *v1.Budget, at, resetsAt time.Time, spent v1.Money, now time.Time) (settled bool) {
 	marker := metering.MarkerKey(metering.BudgetCounterKey(metering.ScopeBudgetExhausted, b, at), *b.Spec.Amount)
 	data := map[string]any{"window": b.Spec.Window, "amount": *b.Spec.Amount, "spent": spent, "currency": b.Spec.Currency, "hard": isHard(b)}
-	return l.announce(ctx, marker, resetsAt, eventBudgetExhausted, b, data, now)
+	return l.announce(ctx, marker, resetsAt, events.BudgetExhausted, b, data, now)
 }
 
 // announce claims the window's marker and, when this replica is the first,
@@ -358,7 +359,7 @@ func (l *Limiter) announce(ctx context.Context, marker string, resetsAt time.Tim
 		if err != nil || !first {
 			return err
 		}
-		return appendEvent(ctx, tx.Journal(), typ, reasonLimit, obj, data, now, l.o.NewID)
+		return appendEvent(ctx, tx.Journal(), typ, events.ReasonLimit, obj, data, now, l.o.NewID)
 	})
 	if err != nil {
 		l.o.Logger.ErrorContext(ctx, "limits: raising the event", "type", typ, "object", obj.ID(), "err", err)

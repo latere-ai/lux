@@ -6,7 +6,7 @@ package api
 import (
 	"context"
 
-	"latere.ai/x/lux/internal/serve"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -34,9 +34,9 @@ func eventPrefix(kind string) string {
 
 // journal writes one event of the request into tx.
 func (c *call) journal(ctx context.Context, tx store.Store, typ string, obj v1.Object, data any) error {
-	return serve.AppendEvent(ctx, tx.Journal(), serve.Event{
+	return events.Append(ctx, tx.Journal(), events.Event{
 		ID: c.h.o.NewID(v1.PrefixEvent), Type: typ, At: c.start, Subject: c.caller.Subject,
-		Reason: serve.ReasonRequest, RequestID: c.id, Object: obj, Data: data,
+		Reason: events.ReasonRequest, RequestID: c.id, Object: obj, Data: data,
 	})
 }
 

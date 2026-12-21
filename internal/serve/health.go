@@ -19,6 +19,7 @@ import (
 	"latere.ai/x/pkg/metrics"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/internal/lifecycle"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
@@ -554,7 +555,7 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, 
 	switch next.State {
 	case v1.HealthUnreachable:
 		data := map[string]any{"since": next.Since, "lastError": next.LastError, "targets": targets}
-		if err := appendEvent(ctx, h.o.Store.Journal(), eventProviderUnreachable, reasonProbe, p, data, now, h.o.NewID); err != nil {
+		if err := appendEvent(ctx, h.o.Store.Journal(), events.ProviderUnreachable, events.ReasonProbe, p, data, now, h.o.NewID); err != nil {
 			h.o.Logger.ErrorContext(ctx, "health: raising the event", "provider", id, "err", err)
 		}
 	case v1.HealthHealthy:
@@ -562,7 +563,7 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, 
 		if prev.State == v1.HealthUnreachable && !prev.Since.IsZero() {
 			data["wasUnreachableFor"] = now.Sub(prev.Since).String()
 		}
-		if err := appendEvent(ctx, h.o.Store.Journal(), eventProviderHealthy, reasonProbe, p, data, now, h.o.NewID); err != nil {
+		if err := appendEvent(ctx, h.o.Store.Journal(), events.ProviderHealthy, events.ReasonProbe, p, data, now, h.o.NewID); err != nil {
 			h.o.Logger.ErrorContext(ctx, "health: raising the event", "provider", id, "err", err)
 		}
 	case v1.HealthDegraded, v1.HealthUnknown:

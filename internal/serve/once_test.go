@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"latere.ai/x/lux/gateway"
+	"latere.ai/x/lux/internal/events"
 	"latere.ai/x/lux/manifest"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -45,7 +46,7 @@ func TestStateChangeEventIsRaisedOnce(t *testing.T) {
 	if refused < len(ls) {
 		t.Fatalf("only %d of six replicas refused", refused)
 	}
-	if n := len(h.events(t, eventBudgetExhausted)); n != 1 {
+	if n := len(h.events(t, events.BudgetExhausted)); n != 1 {
 		t.Fatalf("%d budget.exhausted events from six replicas, want 1", n)
 	}
 
@@ -72,10 +73,10 @@ func TestStateChangeEventIsRaisedOnce(t *testing.T) {
 			j.Tick(ctx)
 		}
 	}
-	if n := len(h.events(t, eventProviderUnreachable)); n != 1 {
+	if n := len(h.events(t, events.ProviderUnreachable)); n != 1 {
 		t.Fatalf("%d provider.unreachable events from six replicas, want 1", n)
 	}
-	if n := len(h.events(t, eventProviderHealthy)); n != 0 {
+	if n := len(h.events(t, events.ProviderHealthy)); n != 0 {
 		t.Fatalf("%d provider.healthy events for a Provider that never recovered", n)
 	}
 }
