@@ -266,35 +266,20 @@ func contentEncoding(h http.Header) (string, bool) {
 	return "", false
 }
 
-// inject writes the Provider's credential last, under its header and
-// scheme, so it wins over the caller's headers and the Provider's static
-// ones. A Provider with no credential, or an empty value, gets no header.
-// The value injected is returned, nil for none, so the developer detail
-// of an error answer can redact it should the upstream echo it.
+// inject writes the Provider's credential last, as InjectCredential does.
+// A Provider with no credential, or an empty value, gets no header, and
+// one that names a header gets no caller's copy of it. The value injected
+// is returned, nil for none, so the developer detail of an error answer
+// can redact it should the upstream echo it.
 func (c *call) inject(ctx context.Context, req *http.Request, p *v1.Provider) ([]byte, error) {
-	cred := p.Spec.Credential
-	if cred == nil {
+	if p.Spec.Credential == nil {
 		return nil, nil
 	}
 	value, err := OpenCredential(ctx, c.h.o.Credentials, p)
 	if err != nil {
 		return nil, err
 	}
-	if len(value) == 0 {
-		return nil, nil
-	}
-	header, scheme := cred.Header, cred.Scheme
-	if header == "" {
-		header = p.Spec.Dialect.CredentialHeader()
-	}
-	if scheme == "" {
-		scheme = p.Spec.Dialect.CredentialScheme()
-	}
-	v := string(value)
-	if scheme == v1.SchemeBearer {
-		v = "Bearer " + v
-	}
-	req.Header.Set(header, v)
+	InjectCredential(req.Header, p, value)
 	return value, nil
 }
 

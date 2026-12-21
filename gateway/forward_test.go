@@ -748,6 +748,25 @@ func TestProviderHeadersAndCredentialSchemes(t *testing.T) {
 	if got := w.openai.last(t); got.Header.Get("Authorization") != "" {
 		t.Errorf("empty credential: %v", got.Header)
 	}
+	// The header a Provider without a value names is the gateway's to
+	// write: the caller's copy does not take its place on any route.
+	p.Spec.Credential = &v1.Credential{Header: "api-key", Scheme: v1.SchemeRaw}
+	r = w.request("POST", "/openai/v1/chat/completions", chatBody("gpt", false))
+	r.Header.Set("Authorization", "Bearer "+keyValue)
+	r.Header.Set("api-key", "sk-of-the-caller")
+	w.do(r)
+	if got := w.openai.last(t); got.Header.Get("api-key") != "" {
+		t.Errorf("the caller's api-key reached the upstream: %v", got.Header)
+	}
+	r = w.request("POST", "/openai/v1/files", "{}")
+	r.Header.Set("Authorization", "Bearer "+passthroughValue)
+	r.Header.Set(HeaderProvider, "oai")
+	r.Header.Set("api-key", "sk-of-the-caller")
+	w.do(r)
+	if got := w.openai.last(t); got.Path != "/v1/files" || got.Header.Get("api-key") != "" {
+		t.Errorf("opaque route %s: the caller's api-key reached the upstream: %v", got.Path, got.Header)
+	}
+	p.Spec.Credential = &v1.Credential{}
 	// A Provider whose base URL cannot be parsed is provider_unavailable.
 	p.Spec.BaseURL = "http://[::1"
 	if rec := w.post("/openai/v1/chat/completions", chatBody("gpt", false)); errorCode(t, rec) != CodeProviderUnavailable {

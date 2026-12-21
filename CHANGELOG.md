@@ -35,6 +35,9 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A caller's own key stays at the gateway when a Provider has no value yet.**
+  The header named in `spec.credential.header` is removed from the caller's
+  request also while the Provider's credential is not set.
 - **A streamed request gets an error when the upstream's answer breaks off
   before the stream began.** On a translated route, an upstream that answered a
   stream request with one JSON body and cut it, or sent more than the body
