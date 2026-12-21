@@ -79,7 +79,7 @@ func NewDiscovery(o DiscoveryOptions) *Discovery {
 		o.Now = time.Now
 	}
 	if o.Holder == "" {
-		o.Holder = defaultHolder()
+		o.Holder = store.DefaultHolder()
 	}
 	if o.NewID == nil {
 		o.NewID = func(prefix string) string { return v1.NewID(prefix, o.Now(), nil) }

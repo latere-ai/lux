@@ -65,7 +65,7 @@ func NewRetention(o RetentionOptions) *Retention {
 		o.Batch = retentionBatch
 	}
 	if o.Holder == "" {
-		o.Holder = defaultHolder()
+		o.Holder = store.DefaultHolder()
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()

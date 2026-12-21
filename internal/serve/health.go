@@ -107,7 +107,7 @@ func NewHealth(o HealthOptions) *Health {
 		o.Now = time.Now
 	}
 	if o.Holder == "" {
-		o.Holder = defaultHolder()
+		o.Holder = store.DefaultHolder()
 	}
 	if o.NewID == nil {
 		o.NewID = newEventID(o.Now)

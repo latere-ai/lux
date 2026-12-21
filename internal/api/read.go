@@ -101,7 +101,7 @@ func (c *call) list(ctx context.Context, k kind) *Error {
 			return mapError(lerr)
 		}
 		for _, obj := range page {
-			if !filter.Admits(obj.Owner(), labelsOf(obj)) {
+			if !filter.Admits(obj.Owner(), store.LabelsOf(obj)) {
 				continue
 			}
 			if c.h.o.AuthorizeListItems && !c.h.fileMode() {
@@ -263,19 +263,4 @@ func zeroObject(kind string) v1.Object {
 	default:
 		return &v1.Budget{}
 	}
-}
-
-// labelsOf is the labels of an object, whatever its kind.
-func labelsOf(obj v1.Object) map[string]string {
-	switch x := obj.(type) {
-	case *v1.Provider:
-		return x.Metadata.Labels
-	case *v1.Model:
-		return x.Metadata.Labels
-	case *v1.Key:
-		return x.Metadata.Labels
-	case *v1.Budget:
-		return x.Metadata.Labels
-	}
-	return nil
 }

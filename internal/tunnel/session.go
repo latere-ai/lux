@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"latere.ai/x/lux/internal/auth"
 	"latere.ai/x/lux/internal/lifecycle"
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/internal/tunnel/wire"
@@ -180,7 +179,7 @@ func (s *session) beat(ctx context.Context, token string) {
 		case c.Subject != s.subject:
 			g.logger.WarnContext(ctx, "tunnel: a heartbeat's token was ignored", "session", s.id, "provider", s.provider.Status.ID, "err", "the token names subject "+c.Subject+", not the session's "+s.subject)
 		default:
-			if exp := expiryOf(c); exp.After(now) {
+			if exp := c.ExpiresAt(); exp.After(now) {
 				s.mu.Lock()
 				s.expiresAt = exp
 				s.mu.Unlock()
@@ -222,17 +221,6 @@ func (s *session) beat(ctx context.Context, token string) {
 	default:
 		// A full outbox drops the acknowledgment; the next one answers.
 	}
-}
-
-// expiryOf is the exp of a verified bearer.
-func expiryOf(c auth.Caller) time.Time {
-	switch exp := c.Claims["exp"].(type) {
-	case float64:
-		return time.Unix(int64(exp), 0)
-	case int64:
-		return time.Unix(exp, 0)
-	}
-	return time.Time{}
 }
 
 // close ends the session once: the reason is kept for the close frame,

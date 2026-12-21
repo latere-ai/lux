@@ -15,24 +15,6 @@ import (
 
 type keys struct{ s *Store }
 
-// hashLength is SHA-256 as lower-case hex.
-const hashLength = 64
-
-// checkHash holds a hash to 64 lower-case hex characters; another shape
-// is a caller's mistake and never a row.
-func checkHash(hash string) error {
-	if len(hash) != hashLength {
-		return fmt.Errorf("postgres: a key hash is %d lower-case hex characters, this one is %d", hashLength, len(hash))
-	}
-	for i := range len(hash) {
-		c := hash[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return fmt.Errorf("postgres: a key hash is lower-case hex; byte %d is %q", i, c)
-		}
-	}
-	return nil
-}
-
 // Put implements store.Keys: the key's previous hash goes, the new one
 // is written, and a hash another key holds is ErrHashTaken, whether the
 // read or the primary key says so.
@@ -40,8 +22,8 @@ func (k keys) Put(ctx context.Context, keyID, hash string) error {
 	if keyID == "" {
 		return errors.New("postgres: Keys.Put with no key id")
 	}
-	if err := checkHash(hash); err != nil {
-		return err
+	if err := store.CheckHash(hash); err != nil {
+		return fmt.Errorf("postgres: %w", err)
 	}
 	err := k.s.write(ctx, func(q pgx.Tx) error {
 		if err := lockKeyWrites(ctx, q); err != nil {

@@ -15,6 +15,7 @@ import (
 
 	"latere.ai/x/lux/gateway"
 	"latere.ai/x/lux/internal/auth"
+	"latere.ai/x/lux/internal/serve"
 	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/manifest"
 )
@@ -207,11 +208,6 @@ func refuse(code Code, detail string, paths ...string) *Error {
 	return &Error{Code: code, Paths: paths, Detail: detail}
 }
 
-// hashTakenDetail is the one developer sentence for a value another Key
-// already holds. It names no Key, because the caller asking may see
-// neither the Key nor its owner.
-const hashTakenDetail = "a Key with this value already exists"
-
 // hashTakenAt returns err as the refusal naming the field a create
 // carried the Key's value in, spec.value or spec.valueSHA256, and any
 // other error unchanged. The store's own error stays in the chain, so
@@ -221,7 +217,7 @@ func hashTakenAt(err error, path string) error {
 	if !errors.Is(err, store.ErrHashTaken) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", err, refuse(CodeInvalidField, hashTakenDetail, path))
+	return fmt.Errorf("%w: %w", err, refuse(CodeInvalidField, store.HashTakenDetail, path))
 }
 
 // mapError turns any error a handler meets into the Error it answers
@@ -253,7 +249,7 @@ func mapError(err error) *Error {
 	case errors.Is(err, store.ErrNameTaken):
 		return refuse(CodeAlreadyExists, err.Error())
 	case errors.Is(err, store.ErrHashTaken):
-		return refuse(CodeInvalidField, hashTakenDetail, "spec.value")
+		return refuse(CodeInvalidField, store.HashTakenDetail, "spec.value")
 	case errors.Is(err, store.ErrInvalidCursor):
 		return refuse(CodeInvalidField, err.Error(), "cursor")
 	case errors.Is(err, store.ErrReadOnly):
@@ -278,15 +274,10 @@ func writeError(w http.ResponseWriter, id string, e *Error) {
 	h := w.Header()
 	h.Set(gateway.HeaderError, string(e.Code))
 	if e.RetryAfter > 0 {
-		h.Set("Retry-After", strconv.FormatInt(secondsUp(e.RetryAfter), 10))
+		h.Set("Retry-After", strconv.FormatInt(serve.SecondsUp(e.RetryAfter), 10))
 	}
 	if e.Code == CodeReadOnly {
 		h.Set("Allow", http.MethodGet)
 	}
 	httpjson.WriteError(w, e.Code.Status(), httpjson.Error{Code: string(e.Code), Message: e.Code.Message(), Details: details})
-}
-
-// secondsUp is d in whole seconds, rounded up, at least one.
-func secondsUp(d time.Duration) int64 {
-	return max(int64((d+time.Second-1)/time.Second), 1)
 }

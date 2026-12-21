@@ -595,3 +595,17 @@ func reads(requests []string, path string) int {
 	}
 	return n
 }
+
+// TestCallerExpiresAt: the exp of a token decoded either way, and zero for
+// one that carries none.
+func TestCallerExpiresAt(t *testing.T) {
+	want := time.Unix(1700000000, 0)
+	for _, exp := range []any{float64(1700000000), int64(1700000000)} {
+		if got := (Caller{Claims: map[string]any{"exp": exp}}).ExpiresAt(); !got.Equal(want) {
+			t.Errorf("exp as %T: %s", exp, got)
+		}
+	}
+	if got := (Caller{}).ExpiresAt(); !got.IsZero() {
+		t.Errorf("no exp: %s", got)
+	}
+}

@@ -22,9 +22,6 @@ import (
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
-// timeRef carries a time by value through the kind switches.
-type timeRef struct{ t time.Time }
-
 // applyRetries is how many times a read-modify-write without a
 // precondition is retried on a version conflict before conflict is
 // returned.
@@ -161,7 +158,7 @@ func (c *call) applyOnce(ctx context.Context, k kind, name string, in v1.Object,
 		if err := w.write(ctx, tx); err != nil {
 			return err
 		}
-		typ, data := eventPrefix(k.name)+".created", createdData(obj)
+		typ, data := eventPrefix(k.name)+".created", events.CreatedData(obj)
 		if existing != nil {
 			typ, data = eventPrefix(k.name)+".updated", map[string]any{"paths": events.ChangedPaths(existing, obj)}
 		}
@@ -209,11 +206,11 @@ type write struct {
 // here; a minted one returns on the response alone.
 func (c *call) prepareWrite(obj, existing v1.Object, refs *references, owner string, resolvedAt time.Time) (write, *Error) {
 	w := write{write: func(context.Context, store.Store) error { return nil }, after: func(v1.Object) {}}
-	id, createdAt := c.h.o.NewID(kindOf(obj.Kind()).prefix), timeRef{resolvedAt}
+	id, createdAt := c.h.o.NewID(kindOf(obj.Kind()).prefix), resolvedAt
 	if existing != nil {
-		id, owner, createdAt = existing.ID(), existing.Owner(), createdAtOf(existing)
+		id, owner, createdAt = existing.ID(), existing.Owner(), store.CreatedAtOf(existing)
 	}
-	setIdentity(obj, id, owner, createdAt)
+	store.SetIdentity(obj, id, owner, createdAt)
 	switch x := obj.(type) {
 	case *v1.Key:
 		return c.prepareKey(x, existing, refs)

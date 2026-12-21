@@ -162,7 +162,7 @@ func (r *replica) routes() http.Handler {
 			writeError(w, "req_test", refuse(CodeNotFound, "no Provider "+req.PathValue("name")))
 			return
 		}
-		if e := r.g.ServeSession(w, req, SessionRequest{Provider: p, Subject: caller.Subject, ExpiresAt: expiryOf(caller), Agent: req.UserAgent(), RequestID: "req_test"}); e != nil {
+		if e := r.g.ServeSession(w, req, SessionRequest{Provider: p, Subject: caller.Subject, ExpiresAt: caller.ExpiresAt(), Agent: req.UserAgent(), RequestID: "req_test"}); e != nil {
 			writeError(w, "req_test", e)
 		}
 	})

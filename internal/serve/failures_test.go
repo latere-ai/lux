@@ -287,9 +287,6 @@ func TestHelpers(t *testing.T) {
 	if !*obs.Available || obs.Targets[0].Health != v1.HealthUnknown {
 		t.Fatalf("observedModel with no information = %+v", obs)
 	}
-	if !strings.Contains(defaultHolder(), ":") {
-		t.Fatal("defaultHolder")
-	}
 	// appendEvent over a journal that refuses.
 	err := appendEvent(t.Context(), brokenJournal{fail: map[string]bool{"Journal.Append": true}}, "x", "y", &v1.Model{Status: v1.ModelStatus{ID: "mdl_1"}}, nil, time.Now(), func() string { return "evt_1" })
 	if !errors.Is(err, errBroken) {

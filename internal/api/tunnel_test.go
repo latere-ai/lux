@@ -274,12 +274,6 @@ func TestTunnelCarrierRoute(t *testing.T) {
 			t.Errorf("tunnel code %s: %q %d, the table says %q %d", c, c.Message(), c.Status(), Code(c).Message(), Code(c).Status())
 		}
 	}
-	if got := expiryOf(auth.Caller{Claims: map[string]any{"exp": int64(1700000000)}}); !got.Equal(time.Unix(1700000000, 0)) {
-		t.Errorf("expiryOf an int64 exp: %s", got)
-	}
-	if got := expiryOf(auth.Caller{}); !got.IsZero() {
-		t.Errorf("expiryOf no exp: %s", got)
-	}
 	// The status of the applied Provider renders no tunnel block until
 	// the health job writes one, and renders it as written afterwards.
 	h.advance(2 * time.Minute) // alice's bucket refills

@@ -298,12 +298,12 @@ func TestHashSuppliedValueIsNotEchoed(t *testing.T) {
 	}
 	rec = h.request(http.MethodPut, "/v1/keys/run-43", bodyJSON)
 	d := wantCode(t, rec, CodeInvalidField)
-	if !reflect.DeepEqual(paths(d), []string{"spec.valueSHA256"}) || d["detail"] != hashTakenDetail || strings.Contains(rec.Body.String(), id) {
+	if !reflect.DeepEqual(paths(d), []string{"spec.valueSHA256"}) || d["detail"] != store.HashTakenDetail || strings.Contains(rec.Body.String(), id) {
 		t.Errorf("a second create with the same hash: %v", d)
 	}
 	rec = h.request(http.MethodPut, "/v1/keys/run-44", `{"spec": {"models": ["gpt-5"], "value": "`+value+`"}}`)
 	d = wantCode(t, rec, CodeInvalidField)
-	if !reflect.DeepEqual(paths(d), []string{"spec.value"}) || d["detail"] != hashTakenDetail || strings.Contains(rec.Body.String(), id) {
+	if !reflect.DeepEqual(paths(d), []string{"spec.value"}) || d["detail"] != store.HashTakenDetail || strings.Contains(rec.Body.String(), id) {
 		t.Errorf("a create with the value behind the registered hash: %v", d)
 	}
 	for _, name := range []string{"run-43", "run-44"} {

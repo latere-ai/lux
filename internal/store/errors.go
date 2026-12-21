@@ -36,6 +36,11 @@ var (
 	ErrNoTransact = errors.New("store: LockReferences outside a transaction")
 )
 
+// HashTakenDetail is the one developer sentence for a value another Key
+// already holds, however the Key was written. It names no Key, because the
+// caller asking may see neither the Key nor its owner.
+const HashTakenDetail = "a Key with this value already exists"
+
 // Errors lists the errors the interface names, in the order above, so a
 // test can hold every implementation to raising these and no other for
 // the conditions the contract states.

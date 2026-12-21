@@ -267,11 +267,11 @@ func (o Options) plan(ctx context.Context, cat *catalog, d *document) (*step, er
 		return nil, fromVariable(d.fail(err, ""), valuePath)
 	}
 	obj := resolved.Object
-	id, owner, createdAt := o.newID(prefixOf(d.kind)), o.Owner, s.at
+	id, owner, createdAt := o.newID(store.PrefixOf(d.kind)), o.Owner, s.at
 	if existing != nil {
-		id, owner, createdAt = existing.ID(), existing.Owner(), createdAtOf(existing)
+		id, owner, createdAt = existing.ID(), existing.Owner(), store.CreatedAtOf(existing)
 	}
-	setIdentity(obj, id, owner, createdAt)
+	store.SetIdentity(obj, id, owner, createdAt)
 	s.obj, s.existing, s.version = obj, existing, version
 	changed := existing != nil && len(events.ChangedPaths(existing, obj)) > 0
 	switch x := obj.(type) {
@@ -542,12 +542,12 @@ func (o Options) prepareKey(ctx context.Context, cat *catalog, s *step, k *v1.Ke
 		return s.doc.fail(err, "")
 	}
 	if _, taken := cat.hashes[hash]; taken {
-		return s.doc.refuse(codeInvalidField, hashTakenDetail, valuePath)
+		return s.doc.refuse(codeInvalidField, store.HashTakenDetail, valuePath)
 	}
 	_, err = o.Store.Keys().ByHash(ctx, hash)
 	switch {
 	case err == nil:
-		return s.doc.refuse(codeInvalidField, hashTakenDetail, valuePath)
+		return s.doc.refuse(codeInvalidField, store.HashTakenDetail, valuePath)
 	case !errors.Is(err, store.ErrNotFound):
 		return s.doc.fail(err, "")
 	}
@@ -579,7 +579,7 @@ func (o Options) write(ctx context.Context, s *step) error {
 				return err
 			}
 		}
-		data := createdData(s.obj)
+		data := events.CreatedData(s.obj)
 		if s.existing != nil {
 			data = map[string]any{"paths": events.ChangedPaths(s.existing, s.obj)}
 		}
@@ -592,48 +592,4 @@ func (o Options) write(ctx context.Context, s *step) error {
 		return s.doc.fail(err, s.valuePath)
 	}
 	return nil
-}
-
-// prefixOf is the id prefix of a kind.
-func prefixOf(kind string) string {
-	switch kind {
-	case v1.KindProvider:
-		return v1.PrefixProvider
-	case v1.KindBudget:
-		return v1.PrefixBudget
-	case v1.KindModel:
-		return v1.PrefixModel
-	default:
-		return v1.PrefixKey
-	}
-}
-
-// setIdentity writes id, owner, and createdAt into the object's status,
-// the three members the API fills before Put beside the kind's own.
-func setIdentity(obj v1.Object, id, owner string, createdAt time.Time) {
-	switch x := obj.(type) {
-	case *v1.Provider:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt
-	case *v1.Model:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt
-	case *v1.Key:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt
-	case *v1.Budget:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt
-	}
-}
-
-// createdAtOf is the object's status.createdAt.
-func createdAtOf(obj v1.Object) time.Time {
-	switch x := obj.(type) {
-	case *v1.Provider:
-		return x.Status.CreatedAt
-	case *v1.Model:
-		return x.Status.CreatedAt
-	case *v1.Key:
-		return x.Status.CreatedAt
-	case *v1.Budget:
-		return x.Status.CreatedAt
-	}
-	return time.Time{}
 }

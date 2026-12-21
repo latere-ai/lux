@@ -40,6 +40,18 @@ type Caller struct {
 	Claims map[string]any
 }
 
+// ExpiresAt is the exp of the caller's bearer, and zero when the token
+// carries none.
+func (c Caller) ExpiresAt() time.Time {
+	switch exp := c.Claims["exp"].(type) {
+	case float64:
+		return time.Unix(int64(exp), 0)
+	case int64:
+		return time.Unix(exp, 0)
+	}
+	return time.Time{}
+}
+
 // VerifierOptions configures a Verifier.
 type VerifierOptions struct {
 	// Issuers are the issuer URLs whose tokens are accepted, each fetched

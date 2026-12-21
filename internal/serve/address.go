@@ -69,7 +69,7 @@ func LimitUnauthenticated(next http.Handler, o AddressLimiterOptions) http.Handl
 			h.Set(gateway.HeaderRequestID, id)
 			h.Set("RateLimit-Limit", strconv.Itoa(a.PerMinute))
 			h.Set("RateLimit-Remaining", "0")
-			h.Set("RateLimit-Reset", strconv.FormatInt(secondsUp(a.Retry), 10))
+			h.Set("RateLimit-Reset", strconv.FormatInt(SecondsUp(a.Retry), 10))
 			gateway.WriteRefusal(w, r.URL.Path, id, gateway.CodeRateLimited,
 				"client address "+addr+": "+strconv.Itoa(a.PerMinute)+" unauthenticated requests a minute are spent; the next is admitted in "+a.Retry.String(), a.Retry)
 			return
@@ -82,8 +82,8 @@ func LimitUnauthenticated(next http.Handler, o AddressLimiterOptions) http.Handl
 	})
 }
 
-// secondsUp is d in whole seconds, rounded up, at least one.
-func secondsUp(d time.Duration) int64 {
+// SecondsUp is d in whole seconds, rounded up, at least one.
+func SecondsUp(d time.Duration) int64 {
 	return max(int64((d+time.Second-1)/time.Second), 1)
 }
 

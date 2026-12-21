@@ -409,7 +409,7 @@ func TestBootstrapKeyValueForms(t *testing.T) {
 		h.apply()
 		h.write("keys/other.yaml", strings.Replace(keyDoc, "name: ci", "name: other", 1))
 		e := h.refused(h.options())
-		if e.Code != "invalid_field" || e.Name != "other" || !slices.Equal(e.Paths, []string{"spec.valueFrom.env"}) || e.Detail != hashTakenDetail {
+		if e.Code != "invalid_field" || e.Name != "other" || !slices.Equal(e.Paths, []string{"spec.valueFrom.env"}) || e.Detail != store.HashTakenDetail {
 			t.Fatalf("refusal %+v", e)
 		}
 	})
@@ -540,7 +540,7 @@ func TestBootstrapStoreFailures(t *testing.T) {
 		f := &faulty{Store: h.st, transact: store.ErrHashTaken}
 		o.Store = f
 		e := h.refused(o)
-		if e.Code != codeInvalidField || !slices.Equal(e.Paths, []string{"spec.valueFrom.env"}) || e.Detail != hashTakenDetail {
+		if e.Code != codeInvalidField || !slices.Equal(e.Paths, []string{"spec.valueFrom.env"}) || e.Detail != store.HashTakenDetail {
 			t.Fatalf("refusal %+v", e)
 		}
 	})

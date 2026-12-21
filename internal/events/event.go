@@ -110,7 +110,7 @@ func Append(ctx context.Context, j store.Journal, e Event) error {
 	if e.Object == nil || e.Type == "" {
 		return errors.New("event: no object or no type")
 	}
-	return AppendRef(ctx, j, e, ObjectRef{Kind: e.Object.Kind(), ID: e.Object.ID(), Name: e.Object.Name(), Owner: e.Object.Owner(), Labels: labelsOf(e.Object)})
+	return AppendRef(ctx, j, e, ObjectRef{Kind: e.Object.Kind(), ID: e.Object.ID(), Name: e.Object.Name(), Owner: e.Object.Owner(), Labels: store.LabelsOf(e.Object)})
 }
 
 // AppendRef journals a resource that has no manifest, such as a permanent name
@@ -149,17 +149,33 @@ func encode(rec Record) ([]byte, error) {
 	return json.Marshal(rec, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
 }
 
-// labelsOf is the object's metadata labels, for the four kinds.
-func labelsOf(obj v1.Object) map[string]string {
+// CreatedData is the data of a <kind>.created row, the members of its row
+// in Table.
+func CreatedData(obj v1.Object) map[string]any {
 	switch x := obj.(type) {
 	case *v1.Provider:
-		return x.Metadata.Labels
+		return map[string]any{"dialect": string(x.Spec.Dialect), "baseURL": x.Spec.BaseURL}
 	case *v1.Model:
-		return x.Metadata.Labels
+		targets := make([]map[string]any, 0, len(x.Spec.Targets))
+		for _, t := range x.Spec.Targets {
+			targets = append(targets, map[string]any{"provider": t.Provider, "model": t.Model})
+		}
+		return map[string]any{"targets": targets, "priced": x.Spec.Pricing != nil}
 	case *v1.Key:
-		return x.Metadata.Labels
+		data := map[string]any{"prefix": x.Status.Prefix, "models": x.Spec.Models, "budget": x.Spec.Budget}
+		if len(x.Spec.Budgets) > 0 {
+			data["budgets"] = x.Spec.Budgets
+		}
+		if !x.Status.ExpiresAt.IsZero() {
+			data["expiresAt"] = x.Status.ExpiresAt
+		}
+		return data
 	case *v1.Budget:
-		return x.Metadata.Labels
+		data := map[string]any{"currency": x.Spec.Currency, "window": string(x.Spec.Window), "hard": x.Spec.Hard == nil || *x.Spec.Hard}
+		if x.Spec.Amount != nil {
+			data["amount"] = x.Spec.Amount.String()
+		}
+		return data
 	}
-	return nil
+	return map[string]any{}
 }

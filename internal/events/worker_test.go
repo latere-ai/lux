@@ -311,8 +311,8 @@ func TestWorkerRunHoldsTheLease(t *testing.T) {
 	if !next.Held() {
 		t.Fatal("the lease was not released")
 	}
-	if NewWorker(WorkerOptions{Store: h.st}).o.Holder == "" || !strings.Contains(defaultHolder(), ":") {
-		t.Fatal("defaultHolder")
+	if NewWorker(WorkerOptions{Store: h.st}).o.Holder != store.DefaultHolder() {
+		t.Fatal("a worker with no holder named does not take the default")
 	}
 }
 

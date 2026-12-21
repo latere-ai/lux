@@ -14,6 +14,7 @@ import (
 
 	"latere.ai/x/lux/authorizer"
 	"latere.ai/x/lux/internal/auth"
+	"latere.ai/x/lux/internal/serve"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
@@ -46,7 +47,7 @@ func (c *call) authenticate() *Error {
 	h.Set("RateLimit-Limit", strconv.Itoa(limit))
 	h.Set("RateLimit-Remaining", strconv.Itoa(a.Remaining))
 	if !a.OK {
-		h.Set("RateLimit-Reset", strconv.FormatInt(secondsUp(a.Retry), 10))
+		h.Set("RateLimit-Reset", strconv.FormatInt(serve.SecondsUp(a.Retry), 10))
 		return &Error{Code: CodeRateLimited, RetryAfter: a.Retry,
 			Detail: "subject " + caller.Subject + ": " + strconv.Itoa(limit) + " requests a minute are spent; the next is admitted in " + a.Retry.String()}
 	}

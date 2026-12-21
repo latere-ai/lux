@@ -28,10 +28,6 @@ const (
 	codeStoreUnavailable = "store_unavailable"
 )
 
-// hashTakenDetail is the API's developer sentence for a value another
-// Key already holds, which names no Key.
-const hashTakenDetail = "a Key with this value already exists"
-
 // Error is one refusal of the directory: the file it is in, the object
 // it names when the document decoded far enough to say, spec 011's code,
 // the JSON paths of the fields at fault, and the developer's detail. A
@@ -111,7 +107,7 @@ func (d *document) fail(err error, valuePath string) *Error {
 	case errors.Is(err, store.ErrNameTaken):
 		e.Code = codeAlreadyExists
 	case errors.Is(err, store.ErrHashTaken):
-		e.Code, e.Paths, e.Detail = codeInvalidField, []string{valuePath}, hashTakenDetail
+		e.Code, e.Paths, e.Detail = codeInvalidField, []string{valuePath}, store.HashTakenDetail
 	case errors.Is(err, store.ErrReadOnly):
 		e.Code = codeReadOnly
 	default:

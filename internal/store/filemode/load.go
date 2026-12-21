@@ -213,10 +213,10 @@ func (s *snapshot) add(obj v1.Object, path string, existing v1.Object, now time.
 	kind, name := obj.Kind(), obj.Name()
 	id, createdAt := "", now
 	if existing != nil {
-		id, createdAt = existing.ID(), createdAtOf(existing)
+		id, createdAt = existing.ID(), store.CreatedAtOf(existing)
 	}
 	if id == "" {
-		id = v1.NewID(prefixOf(kind), now, nil)
+		id = v1.NewID(store.PrefixOf(kind), now, nil)
 	}
 	switch x := obj.(type) {
 	case *v1.Provider:
@@ -274,34 +274,6 @@ func (s *snapshot) add(obj v1.Object, path string, existing v1.Object, now time.
 	s.objects = append(s.objects, obj)
 	s.summary.Kinds[kind]++
 	return nil
-}
-
-func prefixOf(kind string) string {
-	switch kind {
-	case v1.KindProvider:
-		return v1.PrefixProvider
-	case v1.KindBudget:
-		return v1.PrefixBudget
-	case v1.KindModel:
-		return v1.PrefixModel
-	default:
-		return v1.PrefixKey
-	}
-}
-
-func createdAtOf(obj v1.Object) time.Time {
-	var at time.Time
-	switch x := obj.(type) {
-	case *v1.Provider:
-		at = x.Status.CreatedAt
-	case *v1.Budget:
-		at = x.Status.CreatedAt
-	case *v1.Model:
-		at = x.Status.CreatedAt
-	case *v1.Key:
-		at = x.Status.CreatedAt
-	}
-	return at
 }
 
 // unchanged reports whether two objects have one metadata and one spec

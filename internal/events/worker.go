@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
-	"strconv"
 	"sync"
 	"time"
 
@@ -94,7 +92,7 @@ func NewWorker(o WorkerOptions) *Worker {
 		o.Now = time.Now
 	}
 	if o.Holder == "" {
-		o.Holder = defaultHolder()
+		o.Holder = store.DefaultHolder()
 	}
 	if o.Poll <= 0 {
 		o.Poll = DefaultPoll
@@ -324,17 +322,6 @@ func (w *Worker) count(ctx context.Context) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pending = n
-}
-
-// defaultHolder is the lease holder's name when none is given: the host,
-// which is what an operator reading a lease row recognizes, and the
-// process, so two replicas on one host differ.
-func defaultHolder() string {
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		host = "replica"
-	}
-	return host + ":" + strconv.Itoa(os.Getpid())
 }
 
 // pendingHelp is MetricPending's help text, one string for the worker and

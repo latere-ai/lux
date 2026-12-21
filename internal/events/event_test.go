@@ -65,10 +65,6 @@ func TestAppendWritesTheRecord(t *testing.T) {
 	if rows, _ := st.Journal().Since(ctx, 0, 10); len(rows) != 2 {
 		t.Errorf("%d rows after the refused events, want 2", len(rows))
 	}
-	// The labels of every kind, and none for anything else.
-	if labelsOf(&v1.Key{}) != nil || labelsOf(&v1.Provider{Metadata: v1.ObjectMeta{Labels: map[string]string{"a": "b"}}})["a"] != "b" || labelsOf(&v1.Model{Metadata: v1.ObjectMeta{Labels: map[string]string{"a": "b"}}})["a"] != "b" || labelsOf(&v1.Budget{Metadata: v1.ObjectMeta{Labels: map[string]string{"a": "b"}}})["a"] != "b" {
-		t.Error("labelsOf")
-	}
 }
 
 // TestTableNamesEveryType: every type constant has a row, every row's

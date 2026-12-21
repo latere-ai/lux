@@ -40,21 +40,6 @@ func (c *call) renderWritten(ctx context.Context, obj v1.Object) {
 	}
 }
 
-// setIdentity writes id, owner, and createdAt into the object's status,
-// the three members the API fills before Put beside the kind's own.
-func setIdentity(obj v1.Object, id, owner string, createdAt timeRef) {
-	switch x := obj.(type) {
-	case *v1.Provider:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt.t
-	case *v1.Model:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt.t
-	case *v1.Key:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt.t
-	case *v1.Budget:
-		x.Status.ID, x.Status.Owner, x.Status.CreatedAt = id, owner, createdAt.t
-	}
-}
-
 // versionOf is the status.version the store wrote back, 0 for a value
 // that is none of the four kinds.
 func versionOf(obj v1.Object) int64 {
@@ -69,20 +54,4 @@ func versionOf(obj v1.Object) int64 {
 		return x.Status.Version
 	}
 	return 0
-}
-
-// createdAtOf is the object's status.createdAt, zero for a value that is
-// none of the four kinds.
-func createdAtOf(obj v1.Object) timeRef {
-	switch x := obj.(type) {
-	case *v1.Provider:
-		return timeRef{x.Status.CreatedAt}
-	case *v1.Model:
-		return timeRef{x.Status.CreatedAt}
-	case *v1.Key:
-		return timeRef{x.Status.CreatedAt}
-	case *v1.Budget:
-		return timeRef{x.Status.CreatedAt}
-	}
-	return timeRef{}
 }

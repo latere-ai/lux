@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"strconv"
 	"time"
 
 	"latere.ai/x/lux/internal/lifecycle"
@@ -206,17 +204,6 @@ func refreshModels(ctx context.Context, st store.Store, p *v1.Provider, stateOf 
 		}
 	}
 	return targets, nil
-}
-
-// defaultHolder is the lease holder's name when none is given: the host,
-// which is what an operator reading a lease row recognizes, and the
-// process, so two replicas on one host differ.
-func defaultHolder() string {
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		host = "replica"
-	}
-	return host + ":" + strconv.Itoa(os.Getpid())
 }
 
 // newEventID mints an evt_ id.

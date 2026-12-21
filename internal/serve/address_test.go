@@ -171,8 +171,8 @@ func TestStatusWriterUnwraps(t *testing.T) {
 	if err := rc.Flush(); err != nil {
 		t.Fatalf("Flush through the wrapper: %v", err)
 	}
-	if secondsUp(0) != 1 || secondsUp(1500*time.Millisecond) != 2 || secondsUp(time.Minute) != 60 {
-		t.Error("secondsUp rounds wrongly")
+	if SecondsUp(0) != 1 || SecondsUp(1500*time.Millisecond) != 2 || SecondsUp(time.Minute) != 60 {
+		t.Error("SecondsUp rounds wrongly")
 	}
 }
 

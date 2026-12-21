@@ -661,9 +661,6 @@ func TestMachineAndWorse(t *testing.T) {
 	if *empty.Available || len(empty.Targets) != 0 {
 		t.Fatalf("a Model with no targets = %+v", empty)
 	}
-	if defaultHolder() == "" {
-		t.Fatal("no default holder")
-	}
 }
 
 // gaugeSeries is lux_provider_health as the served /metrics renders it,

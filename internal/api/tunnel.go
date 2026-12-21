@@ -6,9 +6,7 @@ package api
 import (
 	"context"
 	"net/http"
-	"time"
 
-	"latere.ai/x/lux/internal/auth"
 	"latere.ai/x/lux/internal/tunnel"
 	"latere.ai/x/lux/internal/tunnel/wire"
 	v1 "latere.ai/x/lux/manifest/v1"
@@ -57,7 +55,7 @@ func (c *call) tunnelSession(ctx context.Context, ref string) *Error {
 		return err
 	}
 	if e := c.h.o.Tunnel.ServeSession(c.w, c.r, tunnel.SessionRequest{
-		Provider: p, Subject: c.caller.Subject, ExpiresAt: expiryOf(c.caller), Agent: c.r.UserAgent(), RequestID: c.id,
+		Provider: p, Subject: c.caller.Subject, ExpiresAt: c.caller.ExpiresAt(), Agent: c.r.UserAgent(), RequestID: c.id,
 	}); e != nil {
 		return tunnelError(e)
 	}
@@ -104,18 +102,6 @@ func (c *call) loadTunneled(ctx context.Context, ref string) (*v1.Provider, *Err
 		return nil, refuse(CodeNotFound, "Provider "+p.Metadata.Name+" has tunnel false; the tunnel routes are a tunneled Provider's")
 	}
 	return p, nil
-}
-
-// expiryOf is the exp of the caller's bearer, which the session lives
-// as long as.
-func expiryOf(c auth.Caller) time.Time {
-	switch exp := c.Claims["exp"].(type) {
-	case float64:
-		return time.Unix(int64(exp), 0)
-	case int64:
-		return time.Unix(exp, 0)
-	}
-	return time.Time{}
 }
 
 // tunnelError is a tunnel refusal in this package's envelope: the same
