@@ -34,8 +34,8 @@ const (
 )
 
 // Decode reads one manifest of any kind from a YAML or JSON body. A YAML
-// body is parsed into a generic tree, held to MaxScalarBytes and MaxDepth,
-// and checked against the kind's type by the json tags that encoding/json
+// body is parsed into a generic tree, held to MaxScalarBytes, MaxNodes and
+// MaxDepth, and checked against the kind's type by the json tags that encoding/json
 // then decodes it with, DisallowUnknownFields set, so an unknown field is
 // refused with one path spelling whichever format the body came in, and
 // the YAML and JSON forms of one manifest decode to equal objects.

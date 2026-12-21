@@ -279,6 +279,29 @@ func TestYAMLLimits(t *testing.T) {
 			t.Errorf("refused at %q: %s", e.Paths, e.Detail)
 		}
 	})
+	t.Run("an alias chain of values with no scalar bytes", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString(envelope)
+		b.WriteString("a: &a [~, true, [], {}, ~, ~, ~, ~, ~, ~]\n")
+		prev := "a"
+		for _, name := range []string{"b", "c", "d", "e", "f"} {
+			b.WriteString(name + ": &" + name + " [" + strings.TrimSuffix(strings.Repeat("*"+prev+" , ", 10), ", ") + "]\n")
+			prev = name
+		}
+		start := time.Now()
+		e := decodeErr(t, b.String(), MediaYAML, Hint{})
+		if d := time.Since(start); d > 100*time.Millisecond {
+			t.Errorf("refusing took %v, more than 100 ms", d)
+		}
+		wantErr(t, e, CodeInvalidField)
+		if !strings.HasPrefix(e.Paths[0], "e[") || !strings.Contains(e.Detail, "expands past 65536 values") {
+			t.Errorf("refused at %q: %s", e.Paths, e.Detail)
+		}
+	})
+	t.Run("JSON values are counted too", func(t *testing.T) {
+		body := "{\"a\": [" + strings.TrimSuffix(strings.Repeat("null,", MaxNodes), ",") + "]}"
+		wantErr(t, decodeErr(t, body, MediaJSON, Hint{}), CodeInvalidField, "a[65534]")
+	})
 	t.Run("nesting past 64 levels", func(t *testing.T) {
 		body := envelope + "a: " + strings.Repeat("[", 64) + "1" + strings.Repeat("]", 64) + "\n"
 		start := time.Now()

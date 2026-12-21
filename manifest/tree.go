@@ -9,17 +9,30 @@ import (
 )
 
 // The bounds a generic tree is held to before it is decoded: the scalar
-// bytes it expands to, which is what an alias chain buys an attacker, and
-// its nesting. The YAML library's own depth guard sits far above at ten
+// bytes and the number of values it expands to, aliases included, and its
+// nesting. The YAML library's own depth guard sits far above at ten
 // thousand and is not the bound this contract makes.
 const (
 	MaxScalarBytes = 1 << 20
+	MaxNodes       = 1 << 16
 	MaxDepth       = 64
 )
 
-// bounds counts the scalar bytes of one tree as it is built.
+// bounds counts the scalar bytes and the values of one tree as it is
+// built.
 type bounds struct {
 	bytes int
+	nodes int
+}
+
+// node adds one value at path, of any type, and refuses once the total
+// passes the limit.
+func (b *bounds) node(path string) error {
+	b.nodes++
+	if b.nodes > MaxNodes {
+		return refuse(CodeInvalidField, "the document expands past "+strconv.Itoa(MaxNodes)+" values at this field", path)
+	}
+	return nil
 }
 
 // scalar adds n bytes at path and refuses once the total passes the limit.

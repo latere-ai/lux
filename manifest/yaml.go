@@ -16,7 +16,7 @@ import (
 // parseYAML parses one YAML document into a generic tree of
 // map[string]any, []any, string, jsontext.Value (a number, as written),
 // bool, and nil, resolving anchors, aliases, and merge keys itself so the expansion is counted
-// against MaxScalarBytes as it happens rather than after it has happened.
+// against MaxScalarBytes and MaxNodes as it happens rather than after it has happened.
 func parseYAML(body []byte) (map[string]any, error) {
 	file, err := parser.ParseBytes(body, 0)
 	if err != nil {
@@ -50,7 +50,7 @@ func malformedYAML(err error) *Error {
 	return refuse(CodeMalformedBody, "yaml: "+err.Error())
 }
 
-// yamlWalk converts the AST, one node at a time, under the two bounds.
+// yamlWalk converts the AST, one node at a time, under the three bounds.
 type yamlWalk struct {
 	anchors map[string]ast.Node
 	bounds  bounds
@@ -65,6 +65,9 @@ func position(n ast.Node) string {
 }
 
 func (w *yamlWalk) node(n ast.Node, path string, depth int) (any, error) {
+	if err := w.bounds.node(path); err != nil {
+		return nil, err
+	}
 	switch n := n.(type) {
 	case *ast.MappingNode:
 		if err := deeper(path, depth+1); err != nil {

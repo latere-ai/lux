@@ -6,6 +6,12 @@ refused before it is pushed.
 
 ## Unreleased
 
+### Fixed
+
+- **A manifest is held to 65536 values.** A YAML or JSON manifest that expands
+  past that many values, aliases included, is refused as `invalid_field` at
+  the field that crosses the limit.
+
 ## v0.25.1 - 2026-12-12
 
 ### Changed

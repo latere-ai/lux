@@ -13,7 +13,7 @@ import (
 
 // parseJSON parses one JSON object into the same generic tree parseYAML
 // builds, token by token, so a duplicate key is refused rather than
-// silently taken last, and the same two bounds apply to both formats.
+// silently taken last, and the same three bounds apply to both formats.
 func parseJSON(body []byte) (map[string]any, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(body), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 	w := &jsonWalk{dec: dec, body: body}
@@ -61,6 +61,9 @@ func (w *jsonWalk) value(path string, depth int) (any, error) {
 }
 
 func (w *jsonWalk) from(tok jsontext.Token, path string, depth int) (any, error) {
+	if err := w.bounds.node(path); err != nil {
+		return nil, err
+	}
 	switch tok.Kind() {
 	case '{':
 		if err := deeper(path, depth+1); err != nil {

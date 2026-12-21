@@ -409,9 +409,9 @@ file mode and the `lux` command leave it empty.
   problem first.
 - The body limit is the API's (`LUX_MAX_MANIFEST_BYTES`); the package
   itself sets none. The generic tree, from either format, is held to
-  two bounds as it is built: an expansion past 1 MiB of scalar bytes,
-  which is what an alias chain buys an attacker, and nesting past 64
-  levels are each `invalid_field` at the path where the limit was
+  three bounds as it is built: an expansion past 1 MiB of scalar bytes
+  or past 65536 values of any type, aliases included, and nesting past
+  64 levels are each `invalid_field` at the path where the limit was
   crossed. The library's own depth guard sits far above at ten
   thousand and is not the bound this contract makes.
 - `Provider.spec.credential.value` and `Key.spec.value` are each
@@ -707,7 +707,7 @@ where `Defaults` come from ([[002-repository-scaffold]]) and `Limits`
 | A second YAML document, a wrong version, a wrong kind, an unsupported content type, and a body that does not parse are refused with their codes, version before kind; `malformed_body` carries the line and column in the detail | `TestDecodeRefusals` | passing |
 | A name beginning with `prv_`, `mdl_`, `key_`, or `bud_` is `reserved_prefix` for every kind, and `openai/mdl_x` and `relay/anthropic/claude-sonnet-4` are valid Model names | `TestNamesNeverLookLikeIds`, `TestFieldSyntax` | passing |
 | A body of `spec` alone decodes under a hint to the hinted version, kind, and name, byte-identical to the full envelope's result; a body whose envelope disagrees with the hint is refused with the field's code; without a hint the envelope is required | `TestHintFillsTheEnvelope`, `TestHintDisagreementIsRefused` | passing |
-| An alias chain past 1 MiB and nesting past 64 levels are each refused in under 100 ms | `TestYAMLLimits` | passing |
+| An alias chain past 1 MiB or past 65536 values and nesting past 64 levels are each refused in under 100 ms | `TestYAMLLimits` | passing |
 | Every syntax rule in the field tables has a refusing case: the three name rules, money, window, glob, duration, RFC 3339, ISO 4217, header names, ranges of weight, priority, per, concurrency, timeout | `TestFieldSyntax`, table-driven | passing |
 | Every default in the tables is applied and returned; a field the caller set is never overwritten; the credential header and scheme follow the dialect; `expiresAt` is `Now` plus `ttl`; an absent name comes from `NewName` | `TestDefaultsFillOnlyAbsentFields`, `TestDialectDefaults`, `TestNameGeneration` | passing |
 | Each `exclusive_fields`, `duplicate_target`, and `missing_field` case in the tables is refused with the code | `TestExclusiveMissingAndDuplicates` | passing |
