@@ -280,15 +280,14 @@ func TestLimiterRunAndFailures(t *testing.T) {
 	if ref := spendOne(t, l, tiny, p); ref == nil || ref.Code != gateway.CodeSpendExceeded {
 		t.Fatalf("with a broken marker = %+v", ref)
 	}
-	if !strings.Contains(h.logged(), "limits: claiming the exhaustion marker") || len(h.events(t, eventKeyExhausted)) != 0 {
+	if strings.Count(h.logged(), "limits: raising the event") != 1 || len(h.events(t, eventKeyExhausted)) != 0 {
 		t.Fatalf("a broken marker: log:\n%s", h.logged())
 	}
 	fail["Counters.AddMarker"] = false
-	// An event the journal refuses is logged; the marker is claimed, so
-	// the event of this window is lost, which spec 012 says.
+	// So is an event the journal refuses.
 	fail["Journal.Append"] = true
 	spendOne(t, l, tiny, p)
-	if !strings.Contains(h.logged(), "limits: raising the event") || len(h.events(t, eventKeyExhausted)) != 0 {
+	if strings.Count(h.logged(), "limits: raising the event") != 2 || len(h.events(t, eventKeyExhausted)) != 0 {
 		t.Fatalf("a broken journal: log:\n%s", h.logged())
 	}
 	fail["Journal.Append"] = false
@@ -299,7 +298,7 @@ func TestLimiterRunAndFailures(t *testing.T) {
 	fail["Counters.AddMarker"] = true
 	l.Flush(ctx)
 	fail["Counters.AddMarker"] = false
-	if strings.Count(h.logged(), "limits: claiming the exhaustion marker") != 2 {
+	if strings.Count(h.logged(), "limits: raising the event") != 3 {
 		t.Fatalf("the soft marker failure was not logged:\n%s", h.logged())
 	}
 	// A status write the store refuses is logged.

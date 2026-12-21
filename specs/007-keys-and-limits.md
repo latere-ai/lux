@@ -528,8 +528,11 @@ flush for a soft Budget, adds `1` to the marker counter
 ([[009-usage-and-metering]]); the one replica whose add returns `1`
 emits `key.exhausted` or `budget.exhausted`
 ([[012-request-log-and-events]]), and every other replica's returns
-more and emits nothing. No lease is needed, because the store's add is
-atomic, and the marker resets with the window because it is keyed by
+more and emits nothing. The add and the event are one `Transact`, which
+outlives the request that observed the window, and a replica that has
+claimed a marker remembers it until the window resets, so the refusals
+after the first write nothing. No lease is needed, because the store's
+add is atomic, and the marker resets with the window because it is keyed by
 the window's start. For a hard window the observation is the first
 `spend_exceeded` or `budget_exhausted` refusal, as
 [[012-request-log-and-events]]'s table says, so the event's `spent` is
@@ -544,9 +547,9 @@ to announce. The event is `reason: limit` with the object block of the
 Key or the Budget and `data` of `{window, amount, spent, currency,
 resetsAt}`, `resetsAt` absent for a `none` window, and `hard` added on
 a Budget's; `amount` and `spent` are money strings. A marker or a
-journal the store cannot answer is logged and the refusal stands, and
-that window's event is the one at-least-once does not cover
-([[012-request-log-and-events]]).
+journal the store cannot answer is logged and the refusal stands, with
+neither written, so the next refusal or flush that observes the window
+raises the event ([[012-request-log-and-events]]).
 
 Pricing rules at this stage:
 

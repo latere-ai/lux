@@ -120,12 +120,12 @@ observed by the one replica holding the `health` lease of
 observe one, so the observer adds `1` to the window's marker counter of
 [[009-usage-and-metering]] and the one replica whose add returns `1`
 raises the event, which the store's atomic add guarantees without
-coordination ([[007-keys-and-limits]]). A server-raised event is
-appended to the journal by the replica that raised it, after the fact
-it reports is in the store; a crash between the two loses that one
-event, and this is the one place at-least-once does not hold, because
-the alternative is a transaction across the counter and the journal on
-the hot path. There is no `key.expired` event, and no event for
+coordination ([[007-keys-and-limits]]). The add and the event are one
+transaction, which a replica makes once per window, so either both stand
+or the next observation tries again. A health event is appended to the
+journal by the replica that raised it, after the state it reports is in
+the store; a crash between the two loses that one event, and this is the
+one place at-least-once does not hold. There is no `key.expired` event, and no event for
 `Degraded` or `Unknown` health: an expiry is a fact every replica
 computes from the clock at the instant `status.expiresAt` passes, with
 no write to hang an event on and no observer to raise it once, and

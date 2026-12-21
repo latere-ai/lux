@@ -72,6 +72,7 @@ type Limiter struct {
 	used      map[string]time.Time  // key id to the minute of its last admitted request
 	written   map[string]time.Time  // key id to the minute lastUsedAt was last written
 	soft      map[string]softWindow // a soft Budget's spend key to the window Flush checks
+	claimed   map[string]time.Time  // an exhaustion marker this replica claimed to its window's reset
 	lastFlush time.Time             // the last flush whose counter writes all succeeded
 }
 
@@ -103,6 +104,7 @@ func NewLimiter(o LimiterOptions) *Limiter {
 		used:      map[string]time.Time{},
 		written:   map[string]time.Time{},
 		soft:      map[string]softWindow{},
+		claimed:   map[string]time.Time{},
 		lastFlush: o.Now(),
 	}
 }
@@ -314,45 +316,58 @@ func (l *Limiter) reserveSpend(ctx context.Context, r gateway.Reservation, le *l
 	return nil
 }
 
-// announceKey claims the window's marker and, first, raises key.exhausted.
+// announceTimeout bounds the claim and the event of one announcement,
+// which outlive the request whose refusal made it.
+const announceTimeout = 2 * time.Second
+
+// announceKey raises key.exhausted for the window, once.
 func (l *Limiter) announceKey(ctx context.Context, k *v1.Key, spend *v1.Spend, resetsAt time.Time, spent v1.Money, now time.Time) {
 	marker := metering.MarkerKey(metering.CounterKey(metering.ScopeKeyExhausted, k.Status.ID, spend.Window, now, k.Status.CreatedAt), *spend.Amount)
-	first, err := metering.Claim(ctx, l.o.Store.Counters(), marker, resetsAt)
-	if err != nil {
-		l.o.Logger.ErrorContext(ctx, "limits: claiming the exhaustion marker", "key", k.Status.ID, "err", err)
-		return
-	}
-	if !first {
-		return
-	}
 	data := map[string]any{"window": spend.Window, "amount": *spend.Amount, "spent": spent, "currency": spend.Currency}
-	if !resetsAt.IsZero() {
-		data["resetsAt"] = resetsAt
-	}
-	if err := appendEvent(ctx, l.o.Store.Journal(), eventKeyExhausted, reasonLimit, k, data, now, l.o.NewID); err != nil {
-		l.o.Logger.ErrorContext(ctx, "limits: raising the event", "key", k.Status.ID, "err", err)
-	}
+	l.announce(ctx, marker, resetsAt, eventKeyExhausted, k, data, now)
 }
 
-// announceBudget claims the window's marker and, first, raises
-// budget.exhausted. at is an instant inside the window announced.
-func (l *Limiter) announceBudget(ctx context.Context, b *v1.Budget, at, resetsAt time.Time, spent v1.Money, now time.Time) {
+// announceBudget raises budget.exhausted for the window, once, and reports
+// whether that is settled. at is an instant inside the window announced.
+func (l *Limiter) announceBudget(ctx context.Context, b *v1.Budget, at, resetsAt time.Time, spent v1.Money, now time.Time) (settled bool) {
 	marker := metering.MarkerKey(metering.BudgetCounterKey(metering.ScopeBudgetExhausted, b, at), *b.Spec.Amount)
-	first, err := metering.Claim(ctx, l.o.Store.Counters(), marker, resetsAt)
-	if err != nil {
-		l.o.Logger.ErrorContext(ctx, "limits: claiming the exhaustion marker", "budget", b.Status.ID, "err", err)
-		return
-	}
-	if !first {
-		return
-	}
 	data := map[string]any{"window": b.Spec.Window, "amount": *b.Spec.Amount, "spent": spent, "currency": b.Spec.Currency, "hard": isHard(b)}
+	return l.announce(ctx, marker, resetsAt, eventBudgetExhausted, b, data, now)
+}
+
+// announce claims the window's marker and, when this replica is the first,
+// raises the event, both or neither. A marker this replica has claimed is
+// remembered until its window resets, so the refusals after the first cost
+// no write. A failure is logged and forgotten, so the next refusal or flush
+// that observes the window tries again. It reports false for one.
+func (l *Limiter) announce(ctx context.Context, marker string, resetsAt time.Time, typ string, obj v1.Object, data map[string]any, now time.Time) bool {
+	l.mu.Lock()
+	_, claimed := l.claimed[marker]
+	l.claimed[marker] = resetsAt
+	l.mu.Unlock()
+	if claimed {
+		return true
+	}
 	if !resetsAt.IsZero() {
 		data["resetsAt"] = resetsAt
 	}
-	if err := appendEvent(ctx, l.o.Store.Journal(), eventBudgetExhausted, reasonLimit, b, data, now, l.o.NewID); err != nil {
-		l.o.Logger.ErrorContext(ctx, "limits: raising the event", "budget", b.Status.ID, "err", err)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), announceTimeout)
+	defer cancel()
+	err := l.o.Store.Transact(ctx, func(tx store.Store) error {
+		first, err := metering.Claim(ctx, tx.Counters(), marker, resetsAt)
+		if err != nil || !first {
+			return err
+		}
+		return appendEvent(ctx, tx.Journal(), typ, reasonLimit, obj, data, now, l.o.NewID)
+	})
+	if err != nil {
+		l.o.Logger.ErrorContext(ctx, "limits: raising the event", "type", typ, "object", obj.ID(), "err", err)
+		l.mu.Lock()
+		delete(l.claimed, marker)
+		l.mu.Unlock()
+		return false
 	}
+	return true
 }
 
 // touch notes the Key was used in this minute.
@@ -387,6 +402,11 @@ func (l *Limiter) Flush(ctx context.Context) {
 		}
 		soft[key] = w
 	}
+	for marker, resetsAt := range l.claimed {
+		if !resetsAt.IsZero() && !resetsAt.After(now) {
+			delete(l.claimed, marker)
+		}
+	}
 	used := l.used
 	l.used = map[string]time.Time{}
 	l.mu.Unlock()
@@ -394,7 +414,9 @@ func (l *Limiter) Flush(ctx context.Context) {
 		if l.counters.Total(key) < int64(*w.budget.Spec.Amount) {
 			continue
 		}
-		l.announceBudget(ctx, w.budget, w.at, w.resetsAt, v1.Money(l.counters.Total(key)), now)
+		if !l.announceBudget(ctx, w.budget, w.at, w.resetsAt, v1.Money(l.counters.Total(key)), now) {
+			continue
+		}
 		l.mu.Lock()
 		delete(l.soft, key)
 		l.mu.Unlock()

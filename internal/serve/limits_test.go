@@ -4,6 +4,7 @@
 package serve
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"math/rand/v2"
@@ -578,6 +579,79 @@ func TestExhaustionIsAnnouncedOnce(t *testing.T) {
 	drive(limited, gateway.CodeSpendExceeded)
 	if n := len(h.events(t, eventKeyExhausted)); n != 2 {
 		t.Fatalf("%d key.exhausted events after the reset, want 2", n)
+	}
+}
+
+// TestExhaustionIsClaimedOncePerReplica: however many requests a replica
+// refuses in one window, it writes the window's marker once, and again in
+// the next window.
+func TestExhaustionIsClaimedOncePerReplica(t *testing.T) {
+	h := newHarness(t)
+	p := priced("p", "0.01", "0", "USD")
+	budget := h.budget(t, "team", "0.01", "USD", "1h", true)
+	limited, _ := h.key(t, "limited", spends("0.01", "USD", "1h"))
+	drawing, _ := h.key(t, "drawing", draws(budget))
+	l := h.limiter(h.st, nil, manifest.Defaults{})
+	for window := range 2 {
+		for _, k := range []*v1.Key{limited, drawing} {
+			for n := range 20 {
+				if ref := spendOne(t, l, k, p); (ref == nil) != (n == 0) {
+					t.Fatalf("%s, request %d: %v", k.Metadata.Name, n, ref)
+				}
+			}
+		}
+		now := h.clock()
+		for _, marker := range []string{
+			metering.MarkerKey(metering.CounterKey(metering.ScopeKeyExhausted, limited.Status.ID, "1h", now, limited.Status.CreatedAt), cent),
+			metering.MarkerKey(metering.BudgetCounterKey(metering.ScopeBudgetExhausted, budget, now), cent),
+		} {
+			if n := h.counter(t, marker); n != 1 {
+				t.Errorf("window %d: %s was written %d times", window, marker, n)
+			}
+		}
+		h.advance(time.Hour)
+		l.Flush(t.Context())
+	}
+	if n := len(l.claimed); n != 0 {
+		t.Errorf("%d claims outlive their windows", n)
+	}
+}
+
+// TestExhaustionIsAnnouncedAfterAFailure: an event the store refused is
+// raised by the next refusal of a hard window and by the next flush of a
+// soft one, and a caller that hung up does not lose it.
+func TestExhaustionIsAnnouncedAfterAFailure(t *testing.T) {
+	h := newHarness(t)
+	p := priced("p", "0.01", "0", "USD")
+	soft := h.budget(t, "soft", "0.01", "USD", "1h", false)
+	limited, _ := h.key(t, "limited", spends("0.01", "USD", "1h"))
+	softly, _ := h.key(t, "softly", draws(soft))
+	st := &broken{Store: h.st, fail: map[string]bool{"Journal.Append": true}}
+	l := h.limiter(st, nil, manifest.Defaults{})
+	for _, k := range []*v1.Key{limited, softly} {
+		if ref := spendOne(t, l, k, p); ref != nil {
+			t.Fatal(ref)
+		}
+	}
+	refused := func(ctx context.Context) {
+		t.Helper()
+		_, err := l.Reserve(ctx, gateway.Reservation{Key: limited, Model: p, InputTokens: 1})
+		if ref, ok := errors.AsType[*gateway.Refusal](err); !ok || ref.Code != gateway.CodeSpendExceeded {
+			t.Fatalf("a spent window answered %v", err)
+		}
+	}
+	refused(t.Context())
+	l.Flush(t.Context())
+	if n := len(h.events(t, eventKeyExhausted)) + len(h.events(t, eventBudgetExhausted)); n != 0 {
+		t.Fatalf("%d events through a broken journal", n)
+	}
+	st.fail["Journal.Append"] = false
+	gone, hangUp := context.WithCancel(t.Context())
+	hangUp()
+	refused(gone)
+	l.Flush(t.Context())
+	if keys, budgets := len(h.events(t, eventKeyExhausted)), len(h.events(t, eventBudgetExhausted)); keys != 1 || budgets != 1 {
+		t.Fatalf("%d key.exhausted and %d budget.exhausted events once the journal answers, want 1 and 1", keys, budgets)
 	}
 }
 

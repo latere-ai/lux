@@ -35,6 +35,11 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A spent Key or Budget costs one write per window and always raises its
+  event.** Every refused request wrote to the store, and `key.exhausted` or
+  `budget.exhausted` was lost for the whole window when the caller hung up or
+  the store failed at the first refusal. A replica now writes once, and the
+  next refusal raises the event if the first could not.
 - **A replica's memory no longer grows with the Keys it has served.** It kept
   up to 1000 request records for every Key until it restarted. With the archive
   on it now keeps none, since `GET /v1/requests` reads the archive, and without
