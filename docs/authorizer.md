@@ -206,6 +206,9 @@ member out for no limit. Six members are read:
   spend refuses a Key that names no spend limit, and a ceiling on ttl
   refuses a Key that never expires. `max_key_spend` is a money string
   such as `"50"` and `max_key_ttl` a duration such as `"720h"`.
+  `max_key_spend` caps the amount per window and not the window, which
+  the Key chooses and which may be one minute, so a plane that means a
+  month checks `proposed.spec.limits.spend.window` itself.
 - `max_keys` on the allow of `key.create` caps the Keys the new Key's
   owner holds. A create at the cap is refused `ceiling_exceeded`.
 
