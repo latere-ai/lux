@@ -171,9 +171,7 @@ func (c *call) applyOnce(ctx context.Context, k kind, name string, in v1.Object,
 		return 0, nil, 0, mapError(terr)
 	}
 	c.committed(ctx)
-	if err := c.render(ctx, obj); err != nil {
-		return 0, nil, 0, err
-	}
+	c.renderWritten(ctx, obj)
 	w.after(obj)
 	status := http.StatusOK
 	if existing == nil {

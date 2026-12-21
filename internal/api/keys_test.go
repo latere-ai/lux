@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"latere.ai/x/lux/authorizer"
 	"latere.ai/x/lux/internal/serve"
+	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
@@ -336,6 +338,57 @@ func TestHashSuppliedValueIsNotEchoed(t *testing.T) {
 	if got, _ := h.st.Keys().ByHash(bg(), serve.HashKeyValue(fresh)); got != id {
 		t.Error("the minted value does not open the Key")
 	}
+}
+
+// unreadCounters is a store whose counters cannot be read while failed is
+// set, which is what a read after a commit meets when the store goes away.
+type unreadCounters struct {
+	store.Store
+	failed bool
+}
+
+type failedCounters struct{ store.Counters }
+
+func (s *unreadCounters) Counters() store.Counters {
+	if s.failed {
+		return failedCounters{s.Store.Counters()}
+	}
+	return s.Store.Counters()
+}
+
+func (failedCounters) Read(context.Context, []string) (map[string]int64, error) {
+	return nil, errDown
+}
+
+// TestKeyValueSurvivesAFailedRead: a Key's value is shown once, so a create
+// or a rotate that committed answers with it even when the counters its
+// status is rendered from cannot be read, and the failure is logged.
+func TestKeyValueSurvivesAFailedRead(t *testing.T) {
+	st := &unreadCounters{}
+	h := newHarness(t, func(o *Options) { st.Store = o.Store; o.Store = st })
+	h.seed()
+	st.failed = true
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPut, "/v1/keys/run-1", keyJSON, http.StatusCreated},
+		{http.MethodPost, "/v1/keys/run-1/rotate", "", http.StatusOK},
+	} {
+		rec := h.request(tc.method, tc.path, tc.body)
+		if rec.Code != tc.want {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+		value, _ := status(t, rec)["value"].(string)
+		id, err := h.st.Keys().ByHash(bg(), serve.HashKeyValue(value))
+		if err != nil || id != status(t, rec)["id"] {
+			t.Errorf("%s %s: the value answered opens %q, %v", tc.method, tc.path, id, err)
+		}
+	}
+	if n := strings.Count(h.log.String(), errDown.Error()); n != 2 {
+		t.Errorf("%d failed reads logged, want 2:\n%s", n, h.log.String())
+	}
+	wantCode(t, h.request(http.MethodGet, "/v1/keys/run-1", ""), CodeStoreUnavailable)
 }
 
 // TestMaxKeysCeiling: max_keys from the authorizer caps the subject's

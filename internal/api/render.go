@@ -30,6 +30,16 @@ func (c *call) render(ctx context.Context, obj v1.Object) *Error {
 	return nil
 }
 
+// renderWritten is render after a commit. The write stands whatever the
+// read of its counters does, and a Key's value is in this answer alone, so
+// a failure is logged and the object is answered without the members that
+// were not read.
+func (c *call) renderWritten(ctx context.Context, obj v1.Object) {
+	if err := c.render(ctx, obj); err != nil {
+		c.h.logger.ErrorContext(ctx, "api: reading the counters of an object that was written; the answer leaves them out", "request_id", c.id, "kind", obj.Kind(), "id", obj.ID(), "err", err.Detail)
+	}
+}
+
 // setIdentity writes id, owner, and createdAt into the object's status,
 // the three members the API fills before Put beside the kind's own.
 func setIdentity(obj v1.Object, id, owner string, createdAt timeRef) {

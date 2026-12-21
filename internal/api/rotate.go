@@ -75,9 +75,7 @@ func (c *call) rotate(ctx context.Context, ref string) *Error {
 		return mapError(terr)
 	}
 	c.committed(ctx)
-	if err := c.render(ctx, key); err != nil {
-		return err
-	}
+	c.renderWritten(ctx, key)
 	key.Status.Value = value
 	return c.writeJSON(http.StatusOK, key, key.Status.Version)
 }

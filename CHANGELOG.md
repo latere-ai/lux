@@ -35,6 +35,10 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A created or rotated Key always answers with its value.** When the store
+  failed right after the write, the answer was `store_unavailable` and the
+  value, which is shown once, was lost. The answer now carries the value and
+  leaves out `status.usage` and `status.state`.
 - **A Model pointed at another Provider is available as that Provider is.** It
   kept the availability of the Provider it named before until one of its new
   Providers changed state.
