@@ -504,7 +504,8 @@ func TestDiscoveryJitterAndWait(t *testing.T) {
 }
 
 // TestDiscoveryStoreFailures: a store that cannot be read or written is
-// logged and changes nothing.
+// logged and changes nothing, and a list whose context ended is no failure
+// of the Provider.
 func TestDiscoveryStoreFailures(t *testing.T) {
 	h := newHarness(t)
 	up := &stub{pages: map[string]string{"": openaiList("gpt-5")}}
@@ -520,10 +521,13 @@ func TestDiscoveryStoreFailures(t *testing.T) {
 	if len(h.models(t, "")) != 0 {
 		t.Fatal("an ended context wrote a Model")
 	}
-	for _, want := range []string{"discovery: reading the Providers", "discovery: reading the journal", "discovery: the list failed", "discovery: writing status.health.lastError"} {
+	for _, want := range []string{"discovery: reading the Providers", "discovery: reading the journal", "discovery: writing status.health.lastError"} {
 		if !strings.Contains(h.logged(), want) {
 			t.Errorf("log lacks %q:\n%s", want, h.logged())
 		}
+	}
+	if strings.Contains(h.logged(), "discovery: the list failed") {
+		t.Errorf("the log blames the Provider for a list that was ended:\n%s", h.logged())
 	}
 	_ = h.st.Close()
 }

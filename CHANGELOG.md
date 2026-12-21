@@ -35,6 +35,11 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **One replica at a time checks and lists Providers, also when they are slow.**
+  Providers that did not answer kept the replica in charge from renewing its
+  lease, so a second one did the same work and events such as
+  `provider.unreachable` were raised twice. Probes also run eight at a time
+  now, so one Provider that hangs no longer delays the check of the others.
 - **`GET /v1/usage` counts every hour once while usage is folded into months.**
   A query that ran during the fold could count a folded hour twice.
 - **Replicas that write the same usage rows at once no longer fail each

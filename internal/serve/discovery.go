@@ -66,7 +66,8 @@ type Discovery struct {
 
 	mu    sync.Mutex
 	held  bool
-	after int64 // the journal sequence the tail has read up to
+	stop  context.CancelFunc // ends the lists in progress; nil before the first
+	after int64              // the journal sequence the tail has read up to
 }
 
 // NewDiscovery constructs the job; Run starts it.
@@ -97,9 +98,8 @@ func NewDiscovery(o DiscoveryOptions) *Discovery {
 // ends.
 func (d *Discovery) Run(ctx context.Context) {
 	d.acquire(ctx)
+	renewed := renewLease(ctx, d.acquire)
 	d.Tick(ctx)
-	renew := time.NewTicker(store.LeaseRenew)
-	defer renew.Stop()
 	tail := time.NewTicker(d.o.Tail)
 	defer tail.Stop()
 	next := time.NewTimer(d.wait())
@@ -107,10 +107,9 @@ func (d *Discovery) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			<-renewed
 			d.release(ctx)
 			return
-		case <-renew.C:
-			d.acquire(ctx)
 		case <-tail.C:
 			d.Tail(ctx)
 		case <-next.C:
@@ -128,7 +127,8 @@ func (d *Discovery) wait() time.Duration {
 
 // acquire takes or renews the lease. A replica that just became the
 // holder skips the journal to its end first, so the events of the past
-// are not replayed as lists.
+// are not replayed as lists. A lease that is gone ends the lists in
+// progress: its next holder does the same work.
 func (d *Discovery) acquire(ctx context.Context) {
 	held, err := d.o.Store.Leases().Acquire(ctx, store.LeaseDiscovery, d.o.Holder, store.LeaseTTL)
 	if err != nil {
@@ -141,6 +141,9 @@ func (d *Discovery) acquire(ctx context.Context) {
 		d.skipJournal(ctx)
 	}
 	d.held = held
+	if !held && d.stop != nil {
+		d.stop()
+	}
 }
 
 // release gives the lease back on a clean stop, on a context that
@@ -188,9 +191,21 @@ func (d *Discovery) skipJournal(ctx context.Context) {
 	}
 }
 
+// lease is ctx for as long as this replica holds the lease, and whether it
+// does. The caller runs the returned cancel when its lists are done.
+func (d *Discovery) lease(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stop = cancel
+	return ctx, cancel, d.held
+}
+
 // Tick lists every auto-mode Provider when this replica holds the lease.
 func (d *Discovery) Tick(ctx context.Context) {
-	if !d.Held() {
+	ctx, cancel, held := d.lease(ctx)
+	defer cancel()
+	if !held {
 		return
 	}
 	_, list, err := listProviders(ctx, d.o.Store)
@@ -199,6 +214,9 @@ func (d *Discovery) Tick(ctx context.Context) {
 		return
 	}
 	for _, p := range list {
+		if ctx.Err() != nil {
+			return
+		}
 		if p.Spec.Discovery.Mode == v1.DiscoveryAuto {
 			d.List(ctx, p)
 		}
@@ -209,7 +227,9 @@ func (d *Discovery) Tick(ctx context.Context) {
 // Provider it reports created, or updated at spec.baseURL or under
 // spec.credential, when this replica holds the lease.
 func (d *Discovery) Tail(ctx context.Context) {
-	if !d.Held() {
+	ctx, cancel, held := d.lease(ctx)
+	defer cancel()
+	if !held {
 		return
 	}
 	d.mu.Lock()
@@ -221,6 +241,9 @@ func (d *Discovery) Tail(ctx context.Context) {
 		return
 	}
 	for _, e := range events {
+		if ctx.Err() != nil {
+			return
+		}
 		d.mu.Lock()
 		d.after = e.GSeq
 		d.mu.Unlock()
@@ -281,11 +304,15 @@ func relist(e store.Event) bool {
 // discovered Models: new names are resolved and created, names the list
 // no longer carries are deleted, and a declared Model of a name is never
 // touched. A failed or empty list changes no object and is written to
-// status.health.lastError.
+// status.health.lastError; one that ctx ended says nothing of the Provider
+// and is not.
 func (d *Discovery) List(ctx context.Context, p *v1.Provider) {
-	ctx, cancel := context.WithTimeout(ctx, timeoutOf(p))
+	listing, cancel := context.WithTimeout(ctx, timeoutOf(p))
 	defer cancel()
-	candidates, err := upstream{clients: d.o.Clients, credentials: d.o.Credentials}.listModels(ctx, p)
+	candidates, err := upstream{clients: d.o.Clients, credentials: d.o.Credentials}.listModels(listing, p)
+	if ctx.Err() != nil {
+		return
+	}
 	if err == nil && len(candidates) == 0 {
 		err = errors.New("the model list is empty")
 	}

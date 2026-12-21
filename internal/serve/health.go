@@ -89,6 +89,7 @@ type Health struct {
 
 	mu        sync.Mutex
 	held      bool
+	stop      context.CancelFunc         // ends the tick in progress; nil before the first
 	providers providers                  // as of the last tick, by id and by name
 	published map[string]v1.HealthStatus // the stored status, by provider id
 	machines  map[string]*machine        // the holder's counters, by provider id
@@ -157,18 +158,16 @@ const defaultTunnelTTL = 30 * time.Second
 // requests moved in between, and releases the lease when ctx ends.
 func (h *Health) Run(ctx context.Context) {
 	h.acquire(ctx)
+	renewed := renewLease(ctx, h.acquire)
 	h.Tick(ctx)
-	renew := time.NewTicker(store.LeaseRenew)
-	defer renew.Stop()
 	probe := time.NewTicker(h.o.Interval)
 	defer probe.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			<-renewed
 			h.release(ctx)
 			return
-		case <-renew.C:
-			h.acquire(ctx)
 		case <-probe.C:
 			h.Tick(ctx)
 		case <-h.wake:
@@ -177,7 +176,31 @@ func (h *Health) Run(ctx context.Context) {
 	}
 }
 
-// acquire takes or renews the lease and records whether it is held.
+// renewLease calls acquire at a third of the lease's TTL until ctx ends, on
+// a goroutine of its own, so a tick that waits for a slow upstream does not
+// let the lease run out. The channel it returns is closed after the last
+// call, which is when the lease may be released.
+func renewLease(ctx context.Context, acquire func(context.Context)) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		renew := time.NewTicker(store.LeaseRenew)
+		defer renew.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-renew.C:
+				acquire(ctx)
+			}
+		}
+	}()
+	return done
+}
+
+// acquire takes or renews the lease and records whether it is held. A
+// lease that is gone ends the tick in progress: its next holder does the
+// same work.
 func (h *Health) acquire(ctx context.Context) {
 	held, err := h.o.Store.Leases().Acquire(ctx, store.LeaseHealth, h.o.Holder, store.LeaseTTL)
 	if err != nil {
@@ -192,6 +215,9 @@ func (h *Health) acquire(ctx context.Context) {
 		h.machines = map[string]*machine{}
 	}
 	h.held = held
+	if !held && h.stop != nil {
+		h.stop()
+	}
 }
 
 // release gives the lease back on a clean stop, so the next holder does
@@ -223,13 +249,16 @@ func (h *Health) Held() bool {
 // Tick reads the Providers and their published states on every replica,
 // and on the holder probes each probe-mode Provider, publishes the
 // outcome, resets a none-mode Provider to Unknown, and fills the status
-// of any Model that has none yet.
+// of any Model that has none yet. The probes run side by side, and their
+// outcomes are published one after another.
 func (h *Health) Tick(ctx context.Context) {
 	if h.o.AfterTick != nil {
 		defer h.o.AfterTick(ctx)
 	}
 	h.work.Lock()
 	defer h.work.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	byRef, list, err := listProviders(ctx, h.o.Store)
 	if err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: reading the Providers", "err", err)
@@ -251,10 +280,12 @@ func (h *Health) Tick(ctx context.Context) {
 		}
 	}
 	held := h.held
+	h.stop = cancel
 	h.mu.Unlock()
 	if !held {
 		return
 	}
+	var probed []*v1.Provider
 	for _, p := range list {
 		if p.Spec.Tunnel {
 			// The registry is a tunneled Provider's fourth source of health
@@ -267,11 +298,7 @@ func (h *Health) Tick(ctx context.Context) {
 		}
 		switch p.Spec.Health.Mode {
 		case v1.HealthProbe:
-			failed, lastError := h.Probe(ctx, p)
-			h.mu.Lock()
-			h.observeLocal(p.Status.ID, failed)
-			h.mu.Unlock()
-			h.record(ctx, p, failed, lastError, true)
+			probed = append(probed, p)
 		case v1.HealthPassive:
 			// What a request moved and the store then refused.
 			h.publish(ctx, p, "", false)
@@ -279,7 +306,44 @@ func (h *Health) Tick(ctx context.Context) {
 			h.resetToUnknown(ctx, p)
 		}
 	}
+	for i, outcome := range h.probeAll(ctx, probed) {
+		if ctx.Err() != nil {
+			return // the lease or the process ended; the outcome says nothing of the Provider
+		}
+		p := probed[i]
+		h.mu.Lock()
+		h.observeLocal(p.Status.ID, outcome.failed)
+		h.mu.Unlock()
+		h.record(ctx, p, outcome.failed, outcome.lastError, true)
+	}
 	h.updateModels(ctx)
+}
+
+// probesAtOnce is how many Providers one tick probes at the same time.
+const probesAtOnce = 8
+
+// probeOutcome is what Probe reports of one Provider.
+type probeOutcome struct {
+	failed    bool
+	lastError string
+}
+
+// probeAll probes the Providers side by side, probesAtOnce at a time, so
+// one that hangs costs a tick its own budget and not the others' too. The
+// outcomes are in the order of list.
+func (h *Health) probeAll(ctx context.Context, list []*v1.Provider) []probeOutcome {
+	outcomes := make([]probeOutcome, len(list))
+	slots := make(chan struct{}, probesAtOnce)
+	var probes sync.WaitGroup
+	for i, p := range list {
+		slots <- struct{}{}
+		probes.Go(func() {
+			defer func() { <-slots }()
+			outcomes[i].failed, outcomes[i].lastError = h.Probe(ctx, p)
+		})
+	}
+	probes.Wait()
+	return outcomes
 }
 
 // Probe calls the Provider's models route, first page only, within the

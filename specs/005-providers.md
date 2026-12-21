@@ -279,7 +279,10 @@ replica at a time, under the store lease named `discovery`, renewed at
 a third of its TTL, because a list that two replicas resolve
 concurrently would race on the same object versions to write the same
 result. The tick is `LUX_DISCOVERY_INTERVAL` with up to ten percent
-jitter, and the first tick is at start. The lease holder also tails
+jitter, and the first tick is at start. The lease is renewed beside the
+lists, so a Provider that is slow to answer does not let it run out, and
+a holder that loses it ends the list in progress and writes nothing of
+it. The health job holds its lease the same way. The lease holder also tails
 the journal ([[010-state]], `Since`) once a second and lists a Provider
 at once when it reads a `provider.created`, or a `provider.updated`
 whose changed paths include `spec.baseURL` or a path under
@@ -404,7 +407,8 @@ replica acts on is `serve.Health.View(providerID)`, the worse of the
 two, which [[008-routing-and-models]]'s selection reads. A probe, or a tunneled
 Provider's heartbeat, that is newer than the last failure a replica saw
 is a success for that replica's own view too, so every replica takes the
-Provider back within two ticks. Under `passive` and
+Provider back within two ticks. One tick probes eight Providers at a
+time, so those that hang delay it by one probe budget for every eight. Under `passive` and
 `none` there is no probe to recover with: `Unreachable` takes nothing
 out of selection there, the per-target circuit does, and its half-open
 attempt succeeding brings the Provider back
@@ -573,6 +577,7 @@ Provider ([[013-tunneled-runtimes]]).
 | A failed, empty, or unparseable list changes no object and records `lastError` | `TestDiscoveryFailureKeepsTheCatalog` | passing |
 | Discovery never writes or deletes a Model whose source is `declared`; a declared Model shadows the discovered one and deleting it lets the next run restore it | `TestDeclaredModelSurvivesDiscovery` | passing |
 | Two replicas with the lease contended run one list per interval between them | `TestDiscoveryRunsOnOneReplica` | passing |
+| A job whose Providers do not answer keeps its lease, and one that loses it stops waiting for them and writes nothing | `TestLeaseIsKeptWhileUpstreamsHang`, `TestLostLeaseEndsTheTick`, `TestProbesRunSideBySide` | passing |
 | Every transition in the state diagram fires at its threshold in both modes, and a 4xx is a success while a 5xx is a failure; a 401 on the probe leaves the state `Healthy` and writes `credential refused: 401` to `lastError` | `TestHealthTransitions`, table-driven, `TestProbeReportsARefusedCredential` | passing |
 | A replica's own failures downgrade its view below the published state and never raise it above | `TestLocalHealthOnlyDowngrades` | passing |
 | A Provider that three failures took out of one replica's selection is back there once it answers, in every mode, tunneled or not | `TestUnreachableComesBack` | passing |
