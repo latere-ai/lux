@@ -250,6 +250,14 @@ func (r *TargetRouter) RecordFailure(t Target) {
 	}
 }
 
+// Release implements Releaser: a half-open attempt that says nothing of
+// the target gives its slot back, and the next request probes.
+func (r *TargetRouter) Release(t Target) {
+	if c := r.circuitOf(t); c != nil {
+		c.Release()
+	}
+}
+
 // circuitOf is the circuit of a Target the door hands back, and nil for
 // a Target that names no target of a Model: the opaque route reports its
 // Provider with no upstream model, and a Provider alone has no circuit.

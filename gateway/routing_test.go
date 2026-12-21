@@ -151,6 +151,45 @@ func TestExcludedTargets(t *testing.T) {
 	}
 }
 
+// TestHalfOpenAttemptGivesItsSlotBack: the one attempt a half-open circuit
+// admits can end without an answer of the target, because its caller went
+// away or its body has no encoding there. The next request probes then, at
+// once, and the healthy target serves it.
+func TestHalfOpenAttemptGivesItsSlotBack(t *testing.T) {
+	const chat = "/openai/v1/chat/completions"
+	for name, end := range map[string]func(t *testing.T, rt *routed){
+		"the caller went away": func(t *testing.T, rt *routed) {
+			rt.openai.respond(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() { done <- rt.do(rt.request(http.MethodPost, chat, chatBody("gpt", false)).WithContext(ctx)) }()
+			waitFor(t, "the attempt reaching the provider", func() bool { return rt.openai.count() == 1 })
+			cancel()
+			<-done
+		},
+		"the body has no encoding": func(t *testing.T, rt *routed) {
+			if rec := rt.post("/anthropic/v1/messages", `{"model":"gpt","max_tokens":5}`); rec.Code != http.StatusBadRequest {
+				t.Fatalf("the refusal: %d %s", rec.Code, rec.Body)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := newRouted(t)
+			rt.open("oai", upstreamGPT)
+			rt.advance(CircuitOpen)
+			end(t, rt)
+			rt.openai.respondJSON(http.StatusOK, openaiChatResponse)
+			if rec := rt.post(chat, chatBody("gpt", false)); rec.Code != http.StatusOK {
+				t.Fatalf("the next request: %d %s", rec.Code, rec.Body)
+			}
+			if n := rt.failures("oai", upstreamGPT); n != 0 {
+				t.Errorf("%d failures after the probe succeeded", n)
+			}
+		})
+	}
+}
+
 // TestHalfOpenAdmitsOne: two concurrent requests against one half-open
 // target make one attempt at it, the other moves to the next target in
 // the order, and the probe's success closes the circuit.

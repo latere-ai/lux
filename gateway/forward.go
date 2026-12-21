@@ -388,7 +388,11 @@ func (c *call) attempt(parent context.Context, t Target, m mode) (f *failure, fi
 	// which on a stream is the stream's end.
 	sctx, span := startUpstream(parent, p.Metadata.Name, len(c.rec.Attempts)+1, c.r.Method, c.urlTemplate(t, m), c.zeroRetention())
 	var ttfb time.Duration
+	c.judged = false
 	defer func() {
+		if r, ok := c.h.o.Router.(Releaser); ok && !c.judged {
+			r.Release(t)
+		}
 		at.Duration = c.h.now().Sub(started)
 		if f != nil {
 			at.Status, at.Error = StatusFailed, f.code
@@ -422,7 +426,7 @@ func (c *call) attempt(parent context.Context, t Target, m mode) (f *failure, fi
 	at.HTTPStatus = resp.StatusCode
 	switch {
 	case retryable(resp.StatusCode):
-		c.h.o.Router.RecordFailure(t)
+		c.failed(t)
 		c.observe(p, resp.StatusCode >= 500)
 		return fail(CodeUpstreamError, upstreamDetail(resp, credential)), false
 	case resp.StatusCode >= 300 && resp.StatusCode < 400, resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
@@ -433,15 +437,15 @@ func (c *call) attempt(parent context.Context, t Target, m mode) (f *failure, fi
 		if resp.StatusCode == http.StatusUnauthorized {
 			RefuseCredential(c.h.o.Credentials, p, credential)
 		}
-		c.h.o.Router.RecordSuccess(t)
+		c.succeeded(t)
 		c.observe(p, false)
 		return fail(CodeUpstreamError, upstreamDetail(resp, credential)), true
 	case resp.StatusCode >= 400:
-		c.h.o.Router.RecordSuccess(t)
+		c.succeeded(t)
 		c.observe(p, false)
 		return fail(CodeUpstreamRejected, upstreamDetail(resp, credential)), true
 	}
-	c.h.o.Router.RecordSuccess(t)
+	c.succeeded(t)
 	c.observe(p, false)
 	defer func() { _ = resp.Body.Close() }()
 	c.rec.Loss = loss
@@ -458,13 +462,25 @@ func (c *call) transportFailure(ctx context.Context, t Target, err error) *failu
 	case errors.As(err, &tooLarge):
 		return fail(CodeBodyTooLarge, "the body crossed the limit of "+strconv.FormatInt(c.h.maxBody, 10)+" bytes")
 	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
-		c.h.o.Router.RecordFailure(t)
+		c.failed(t)
 		c.observe(t.Provider, true)
 		return fail(CodeUpstreamTimeout, "Provider "+t.Provider.Metadata.Name+": no response within "+providerTimeout(t.Provider).String())
 	}
-	c.h.o.Router.RecordFailure(t)
+	c.failed(t)
 	c.observe(t.Provider, true)
 	return fail(CodeProviderUnavailable, "Provider "+t.Provider.Metadata.Name+": "+err.Error())
+}
+
+// succeeded and failed tell the Router what became of an attempt, which
+// attempt releases when neither is called.
+func (c *call) succeeded(t Target) {
+	c.judged = true
+	c.h.o.Router.RecordSuccess(t)
+}
+
+func (c *call) failed(t Target) {
+	c.judged = true
+	c.h.o.Router.RecordFailure(t)
 }
 
 // observe reports one outcome to the passive health of spec 005.

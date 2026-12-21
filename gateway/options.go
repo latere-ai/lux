@@ -98,13 +98,22 @@ type Target struct {
 // before an attempt and answers false when another request took it, in
 // which case the target is skipped. RecordSuccess is every complete
 // response the retry table does not retry; RecordFailure is every
-// retryable failure; an encode refusal and a caller cancellation report
-// neither.
+// retryable failure; an attempt that ends in neither, by an encode
+// refusal or a caller that went away, is told to a Releaser.
 type Router interface {
 	Targets(ctx context.Context, m *v1.Model) ([]Target, error)
 	Allow(t Target) bool
 	RecordSuccess(t Target)
 	RecordFailure(t Target)
+}
+
+// Releaser is a Router that hears of an attempt Allow admitted and that
+// ended with neither a success nor a failure to record. A Router whose
+// Allow hands out the one probe of a half-open circuit has to implement
+// it: the probe is never given back otherwise, and the target stays out of
+// the order.
+type Releaser interface {
+	Release(t Target)
 }
 
 // Reservation is what stage 7 of the pipeline asks the Limiter to admit:

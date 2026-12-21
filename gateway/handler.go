@@ -116,6 +116,7 @@ type call struct {
 	counted *int64 // the estimator's count of the input, once it has been asked for
 	lease   Lease
 	settled bool // the lease was settled before finish
+	judged  bool // the attempt in progress told the Router a success or a failure
 	tokens  Tokens
 	rec     Record
 }

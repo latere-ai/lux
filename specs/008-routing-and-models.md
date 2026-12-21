@@ -206,10 +206,10 @@ no circuit.
 |---|---|
 | threshold | 5 consecutive retryable failures |
 | open duration | 30s |
-| half-open | one attempt admitted after the open duration; `RecordSuccess` closes, `RecordFailure` reopens for another 30s |
+| half-open | one attempt admitted after the open duration; `RecordSuccess` closes, `RecordFailure` reopens for another 30s, and `Release` gives the slot to the next request |
 | `RecordFailure` | every retryable failure of the table above, and nothing else |
 | `RecordSuccess` | every complete HTTP response the table does not retry, a `2xx`, a `3xx`, or a non-retryable `4xx` alike, because the target answered |
-| neither | an encode refusal, which never reached the target, and a caller cancellation, which says nothing about it |
+| neither | an encode refusal, which never reached the target, and a caller cancellation, which says nothing about it; the door calls `Release` instead, which counts nothing |
 
 The circuit is per replica and is never written to an object's status:
 it is one replica's opinion of one target, formed in milliseconds and

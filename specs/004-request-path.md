@@ -611,6 +611,7 @@ type Router interface {
 	RecordSuccess(t Target)
 	RecordFailure(t Target)
 }
+type Releaser interface { Release(t Target) } // optional on a Router: an attempt that ended with neither to record (008)
 type Reservation struct {
 	Key          *v1.Key
 	Model        *v1.Model // nil on an opaque route

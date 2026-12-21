@@ -33,6 +33,13 @@ refused before it is pushed.
 
 ### Fixed
 
+- **A Model comes back after its Provider failed, whatever becomes of the
+  request that tries it.** After five failures a target is left out for 30
+  seconds and then tried with one request. When the caller of that request
+  went away, or its body did not fit the target's dialect, the target stayed
+  out on that replica until a restart. The next request now tries it.
+  A program that brings its own `gateway.Router` learns of such an attempt by
+  implementing `gateway.Releaser`.
 - **A stream of the Responses API names the Model the caller asked for.** Its
   frames carried the provider's own name for it.
 - **A model's refusal reaches a caller of another dialect.** A streamed refusal
