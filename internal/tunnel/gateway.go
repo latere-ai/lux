@@ -239,8 +239,13 @@ func (g *Gateway) Drain(ctx context.Context) {
 // forgotten, and spec 005's clients are told. It satisfies
 // internal/api's ClientRevoker in place of *gateway.Clients.
 func (g *Gateway) Revoke(providerID string) {
+	g.revoke(context.Background(), providerID)
+}
+
+// revoke is Revoke within ctx.
+func (g *Gateway) revoke(ctx context.Context, providerID string) {
 	if s := g.session(providerID); s != nil {
-		s.close(context.Background(), wire.ReasonProviderDeleted)
+		s.close(ctx, wire.ReasonProviderDeleted)
 	}
 	g.mu.Lock()
 	delete(g.clients, providerID)

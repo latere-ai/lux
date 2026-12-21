@@ -191,7 +191,7 @@ func (s *session) beat(ctx context.Context, token string) {
 	defer cancel()
 	switch _, _, err := g.o.Store.Objects().Get(ctx, v1.KindProvider, s.provider.Status.ID); {
 	case errors.Is(err, store.ErrNotFound):
-		g.Revoke(s.provider.Status.ID)
+		g.revoke(ctx, s.provider.Status.ID)
 		return
 	case err != nil:
 		g.logger.ErrorContext(ctx, "tunnel: reading the session's Provider", "session", s.id, "provider", s.provider.Status.ID, "err", err)
