@@ -15,6 +15,7 @@ import (
 
 	"latere.ai/x/pkg/metrics"
 
+	"latere.ai/x/lux/gateway"
 	"latere.ai/x/lux/internal/store"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
@@ -213,6 +214,97 @@ func TestLocalHealthOnlyDowngrades(t *testing.T) {
 	}
 	if holder.View(quiet.Status.ID) != v1.HealthDegraded {
 		t.Fatal("the holder's own view of a none-mode Provider did not move")
+	}
+}
+
+// TestUnreachableComesBack: three failed requests take a Provider out of a
+// replica's selection only until something says it answers again: the
+// holder's next good probe, or the next heartbeat of a tunneled Provider.
+// A Provider with neither is left to its circuit, which admits the attempt
+// that can succeed.
+func TestUnreachableComesBack(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode   v1.HealthMode
+		tunnel bool
+		leaves bool // out of selection until the next tick
+	}{
+		"probe":            {v1.HealthProbe, false, true},
+		"passive":          {v1.HealthPassive, false, false},
+		"none":             {v1.HealthNone, false, false},
+		"probe, tunneled":  {v1.HealthProbe, true, true},
+		"passive tunneled": {v1.HealthPassive, true, true},
+		"none, tunneled":   {v1.HealthNone, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			ctx := t.Context()
+			url := serveStub(t, &stub{pages: map[string]string{"": openaiList("gpt-5")}})
+			p := h.provider(t, "openai", v1.DialectOpenAI, url, func(p *v1.Provider) {
+				p.Spec.Health.Mode = tc.mode
+				if tc.tunnel {
+					p.Spec.Tunnel, p.Spec.BaseURL, p.Spec.Credential = true, "", nil
+				}
+			})
+			m := h.declare(t, "gpt-5", "openai", "gpt-5")
+			row := store.Tunnel{ProviderID: p.Status.ID, Session: "tun_1", Subject: subject}
+			if tc.tunnel {
+				if err := h.st.Tunnels().Register(ctx, row, time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			job := func(holder string) *Health {
+				return NewHealth(HealthOptions{Store: h.st, Clients: tunnelClients{url: url, inner: h.clients}, Credentials: h.creds, Interval: time.Hour, TunnelTTL: time.Minute, Holder: holder, Logger: h.logger, Now: h.clock})
+			}
+			holder, other := job("holder"), job("other")
+			holder.acquire(ctx)
+			other.acquire(ctx)
+			tick := func() {
+				h.advance(time.Second)
+				if tc.tunnel {
+					if _, err := h.st.Tunnels().Heartbeat(ctx, p.Status.ID, row.Session, time.Minute); err != nil {
+						t.Fatal(err)
+					}
+				}
+				holder.Tick(ctx)
+				other.Tick(ctx)
+			}
+			tick()
+			for who, replica := range map[string]*Health{"the holder": holder, "the other replica": other} {
+				router := gateway.NewTargetRouter(gateway.RouterOptions{Catalog: &Catalog{Objects: h.st.Objects()}, Health: replica.View, Now: h.clock})
+				selected := func() bool {
+					t.Helper()
+					targets, err := router.Targets(ctx, m)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return len(targets) == 1
+				}
+				if !selected() {
+					t.Fatalf("%s starts with no target", who)
+				}
+				h.advance(time.Second)
+				for range 3 {
+					replica.Observe(p.Status.ID, true)
+				}
+				if replica.View(p.Status.ID) != v1.HealthUnreachable {
+					t.Fatalf("%s after three failures: %s", who, replica.View(p.Status.ID))
+				}
+				if selected() == tc.leaves {
+					t.Fatalf("%s after three failures: selected = %v", who, tc.leaves)
+				}
+				// The holder reads a session's heartbeat back a tick after
+				// it wrote it.
+				tick()
+				tick()
+				if !selected() {
+					t.Fatalf("%s has no target although the Provider answers", who)
+				}
+				replica.Observe(p.Status.ID, false)
+				if replica.View(p.Status.ID) != v1.HealthHealthy {
+					t.Fatalf("%s after a success: %s", who, replica.View(p.Status.ID))
+				}
+			}
+		})
 	}
 }
 

@@ -397,16 +397,20 @@ Provider that fails ten requests inside one probe interval is
 `Unreachable` before the next probe. Every replica's `Observe` feeds
 its own view; the holder's feeds the published state too. The state a
 replica acts on is `serve.Health.View(providerID)`, the worse of the
-two, which [[008-routing-and-models]]'s selection reads. Under `passive` there is no probe
-to recover with; a Provider marked `Unreachable` is left out of
-selection and is re-admitted by the per-target circuit's half-open
-attempt succeeding ([[008-routing-and-models]]), which is the only
-traffic it can get.
+two, which [[008-routing-and-models]]'s selection reads. A probe, or a tunneled
+Provider's heartbeat, that is newer than the last failure a replica saw
+is a success for that replica's own view too, so every replica takes the
+Provider back within two ticks. Under `passive` and
+`none` there is no probe to recover with: `Unreachable` takes nothing
+out of selection there, the per-target circuit does, and its half-open
+attempt succeeding brings the Provider back
+([[008-routing-and-models]]).
 
 What the signal means:
 
 - A Provider that is `Unreachable` takes every target on it out of
-  selection. `Degraded` and `Unknown` take nothing out.
+  selection, under `probe` and for a tunneled Provider. `Degraded` and
+  `Unknown` take nothing out.
 - `Model.status.available` is true when at least one of the Model's
   targets names a Provider that is not `Unreachable`, and
   `Model.status.targets[].health` is that Provider's published state.
@@ -566,6 +570,7 @@ Provider ([[013-tunneled-runtimes]]).
 | Two replicas with the lease contended run one list per interval between them | `TestDiscoveryRunsOnOneReplica` | passing |
 | Every transition in the state diagram fires at its threshold in both modes, and a 4xx is a success while a 5xx is a failure; a 401 on the probe leaves the state `Healthy` and writes `credential refused: 401` to `lastError` | `TestHealthTransitions`, table-driven, `TestProbeReportsARefusedCredential` | passing |
 | A replica's own failures downgrade its view below the published state and never raise it above | `TestLocalHealthOnlyDowngrades` | passing |
+| A Provider that three failures took out of one replica's selection is back there once it answers, in every mode, tunneled or not | `TestUnreachableComesBack` | passing |
 | An `Unreachable` Provider's targets leave selection, `Degraded` and `Unknown` do not, and `health.mode: none` never makes a target unavailable | `TestUnreachableLeavesSelection` | passing for the status half: `status.available` and `status.targets[].health` follow the states; the selection that reads them is [[008-routing-and-models]]'s |
 | Every state a replica acts on is one series of `lux_provider_health` per Provider and state, `1` on that state and `0` on the other three, following the transitions and a replica's own downgrade, and the series of a deleted Provider leave the family on the next tick | `TestProviderHealthGauge`, `TestProviderHealthGaugeForgetsADeletedProvider` | passing, `internal/serve`; the metric's row and its alert are [[019-observability]]'s |
 | A caller-sent copy of the credential header and a Provider static header of the same name are both beaten by the injected credential; no `X-Forwarded-*` or `Forwarded` header reaches the upstream | `TestCredentialHeaderWins`, `TestNoForwardedHeaders` | passing for the client half, `gateway`: `InjectCredential` beats both and the transport adds no forwarded header; the door's stripping of the caller's headers is [[004-request-path]]'s |

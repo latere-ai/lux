@@ -50,7 +50,8 @@ const defaultWeight = 100
 // HealthView is the health this replica acts on for a Provider, by id:
 // spec 005's serve.Health.View, the worse of the published state and the
 // replica's own. A target whose Provider is Unreachable is not a
-// candidate; Degraded and Unknown take nothing out.
+// candidate while a probe or a tunnel's registry can bring it back;
+// Degraded and Unknown take nothing out.
 type HealthView func(providerID string) v1.HealthState
 
 // RouterOptions is what NewTargetRouter builds the Router from.
@@ -125,9 +126,9 @@ type candidate struct {
 
 // Targets implements Router: the attempt order of spec 008, computed
 // per request. A target is a candidate unless its Provider is gone from
-// the catalog, is Unreachable on this replica, or has a circuit that
-// does not admit work, read with the side-effect-free Admits so ordering
-// takes no probe slot. Candidates are grouped by priority ascending;
+// the catalog, is Unreachable on this replica and recovers without
+// traffic, or has a circuit that does not admit work, read with the
+// side-effect-free Admits so ordering takes no probe slot. Candidates are grouped by priority ascending;
 // inside a group the targets with weight above 0 come first in weighted
 // random order, one drawn with probability proportional to its weight
 // and removed until none is left, and the targets with weight 0 come
@@ -143,7 +144,7 @@ func (r *TargetRouter) Targets(ctx context.Context, m *v1.Model) ([]Target, erro
 		if p == nil {
 			continue // the Provider is gone; nothing to dial
 		}
-		if r.health(p.Status.ID) == v1.HealthUnreachable {
+		if r.health(p.Status.ID) == v1.HealthUnreachable && recoversAlone(p) {
 			continue
 		}
 		if !r.circuit(p, t.Model).Admits() {
@@ -156,6 +157,14 @@ func (r *TargetRouter) Targets(ctx context.Context, m *v1.Model) ([]Target, erro
 		cands = append(cands, candidate{Provider: p, Model: t.Model, weight: weight, priority: t.Priority})
 	}
 	return r.order(cands), nil
+}
+
+// recoversAlone reports whether something other than a request moves the
+// Provider out of Unreachable: a probe, or the registry of a tunneled
+// Provider. Under passive and none nothing does, so the circuit alone
+// takes such a Provider out, and its half-open attempt brings it back.
+func recoversAlone(p *v1.Provider) bool {
+	return p.Spec.Tunnel || (p.Spec.Health.Mode != v1.HealthPassive && p.Spec.Health.Mode != v1.HealthNone)
 }
 
 // order concatenates the priority groups, lowest first. The sort is

@@ -11,6 +11,12 @@ refused before it is pushed.
 - **A manifest is held to 65536 values.** A YAML or JSON manifest that expands
   past that many values, aliases included, is refused as `invalid_field` at
   the field that crosses the limit.
+- **A Provider that failed three requests on one replica comes back there.** A
+  replica that had seen three failures in a row kept the Provider out of
+  selection until it was restarted, although the Provider answered again. The
+  next good probe now brings it back on every replica. A Provider under
+  `health.mode: passive` or `none` is left to its circuit, which tries it again
+  after 30 seconds.
 
 ## v0.25.1 - 2026-12-12
 

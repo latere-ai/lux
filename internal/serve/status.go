@@ -23,11 +23,13 @@ import (
 // Unreachable.
 const unreachableAfter = 3
 
-// machine is one Provider's health as one observer counts it: the state
-// and the consecutive failures since the last success.
+// machine is one Provider's health as one observer counts it: the state,
+// the consecutive failures since the last success, and, for a replica's
+// own view, when it last saw a failure.
 type machine struct {
 	state    v1.HealthState
 	failures int
+	failedAt time.Time
 }
 
 // move takes the machine to state when HealthTable has the step from the
@@ -121,6 +123,21 @@ func worse(a, b v1.HealthState) v1.HealthState {
 		return v1.HealthUnknown
 	}
 	return a
+}
+
+// answeredAt is when a Provider the published status calls Healthy was last
+// known to answer: its last probe, or, for a tunneled Provider that is not
+// probed, the last heartbeat of its session. It is zero for any other
+// state.
+func answeredAt(p *v1.Provider) time.Time {
+	s := p.Status.Health
+	if s == nil || s.State != v1.HealthHealthy {
+		return time.Time{}
+	}
+	if t := p.Status.Tunnel; p.Spec.Tunnel && p.Spec.Health.Mode != v1.HealthProbe && t != nil {
+		return t.LastHeartbeatAt
+	}
+	return s.LastProbeAt
 }
 
 // observedModel is the observed half of a Model's status under the

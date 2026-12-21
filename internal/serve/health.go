@@ -231,6 +231,12 @@ func (h *Health) Tick(ctx context.Context) {
 		} else {
 			delete(h.published, p.Status.ID)
 		}
+		// A Provider that answered after this replica last saw it fail is a
+		// success for this replica's own view too: an Unreachable Provider
+		// is given no request that could bring the view back.
+		if m := h.local[p.Status.ID]; m != nil && m.failures > 0 && answeredAt(p).After(m.failedAt) {
+			h.observeLocal(p.Status.ID, false)
+		}
 	}
 	held := h.held
 	h.mu.Unlock()
@@ -318,6 +324,9 @@ func (h *Health) observeLocal(providerID string, failed bool) {
 	if m == nil {
 		m = &machine{state: v1.HealthUnknown}
 		h.local[providerID] = m
+	}
+	if failed {
+		m.failedAt = h.o.Now()
 	}
 	if _, err := m.step(failed); err != nil {
 		h.o.Logger.Error("health: this replica's view refused a step", "provider", providerID, "err", err)

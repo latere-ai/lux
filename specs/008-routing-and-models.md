@@ -75,7 +75,8 @@ request. Every decision below is this ordering; nothing else selects.
 1. A target is a candidate unless its Provider is gone from the
    catalog, is `Unreachable` on this replica, read through
    `serve.Health.View` ([[005-providers]]) handed to the router as a
-   `gateway.HealthView`, or has a circuit that does not admit work, read
+   `gateway.HealthView` and counted only where a probe or a tunnel's
+   registry can bring the Provider back, or has a circuit that does not admit work, read
    with the breaker's side-effect-free `Admits()`, so ordering takes no
    probe slot for a target that may never be tried. A target with no
    `weight` weighs the default `100` here as in
