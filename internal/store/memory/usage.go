@@ -75,10 +75,29 @@ func (u usage) AppendRecord(ctx context.Context, r metering.Record) error {
 		ring := st.records[r.Key.ID]
 		if len(ring) >= metering.RecordsPerKey {
 			ring = ring[len(ring)-metering.RecordsPerKey+1:]
+			st.held--
 		}
 		st.records[r.Key.ID] = append(ring, r)
+		if st.held++; st.held > metering.RecordsInMemory {
+			st.dropIdleRings()
+		}
 		return nil
 	})
+}
+
+// dropIdleRings removes whole rings, the one whose newest record is oldest
+// first, until a tenth of the bound is free, so the sort it takes is paid
+// once in that many records and not at each.
+func (st *state) dropIdleRings() {
+	newest := func(id string) time.Time { ring := st.records[id]; return ring[len(ring)-1].At }
+	idlest := slices.SortedFunc(maps.Keys(st.records), func(a, b string) int { return newest(a).Compare(newest(b)) })
+	for _, id := range idlest {
+		if st.held <= metering.RecordsInMemory*9/10 {
+			return
+		}
+		st.held -= len(st.records[id])
+		delete(st.records, id)
+	}
 }
 
 // Records implements store.Usage.

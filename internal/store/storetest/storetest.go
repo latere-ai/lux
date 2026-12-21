@@ -60,6 +60,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"TestAggregatesMatchTheRecords", aggregatesMatchTheRecords},
 		{"TestNoCurrencyIsSummed", noCurrencyIsSummed},
 		{"TestRecordsRingIsBounded", recordsRingIsBounded},
+		{"TestRecordsAreBoundedInAll", recordsAreBoundedInAll},
 		{"TestRecordsByRequestLabel", recordsByRequestLabel},
 		{"TestUsageRollUp", usageRollUp},
 		{"TestUsageRedactOwner", usageRedactOwner},

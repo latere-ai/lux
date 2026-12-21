@@ -35,6 +35,10 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A replica's memory no longer grows with the Keys it has served.** It kept
+  up to 1000 request records for every Key until it restarted. With the archive
+  on it now keeps none, since `GET /v1/requests` reads the archive, and without
+  it 50,000 in all: above that the Keys used longest ago lose theirs.
 - **A created or rotated Key always answers with its value.** When the store
   failed right after the write, the answer was `store_unavailable` and the
   value, which is shown once, was lost. The answer now carries the value and

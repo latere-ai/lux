@@ -185,6 +185,38 @@ func noCurrencyIsSummed(t *testing.T, s store.Store) {
 	}
 }
 
+// recordsAreBoundedInAll: the rings of every Key together hold at most
+// metering.RecordsInMemory records, and the Keys that were used longest ago
+// lose theirs first, whole.
+func recordsAreBoundedInAll(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	at := func(i int) time.Time { return usageStart.Add(time.Duration(i) * time.Millisecond) }
+	n := 0
+	add := func(key string) {
+		noErr(t, s.Usage().AppendRecord(ctx, metering.Record{ID: "req_" + strconv.Itoa(n), At: at(n), Key: metering.KeyRef{ID: key}, Status: metering.StatusOK}), "AppendRecord")
+		n++
+	}
+	add("key_first")
+	add("key_idle")
+	const perKey = 100
+	for k := range metering.RecordsInMemory/perKey + 1 {
+		for range perKey {
+			add("key_" + strconv.Itoa(k))
+		}
+		add("key_first") // used all along
+	}
+	recs, _, err := s.Usage().Records(ctx, metering.RecordQuery{From: usageStart, To: at(n)}, store.Page{})
+	noErr(t, err, "Records")
+	truth(t, len(recs) <= metering.RecordsInMemory && len(recs) > metering.RecordsInMemory/2, "the records are bounded, and most are kept: "+strconv.Itoa(len(recs)))
+	held := map[string]int{}
+	for _, r := range recs {
+		held[r.Key.ID]++
+	}
+	equal(t, held["key_idle"]+held["key_0"], 0, "the records of the Keys used longest ago")
+	truth(t, held["key_first"] > metering.RecordsInMemory/perKey, "a Key in use keeps its records")
+	equal(t, held["key_"+strconv.Itoa(metering.RecordsInMemory/perKey)], perKey, "the records of the last Key")
+}
+
 // recordsRingIsBounded: a Key's ring keeps the newest RecordsPerKey
 // records, Records answers newest first and pages by cursor, the
 // filters apply, a cursor from another query is ErrInvalidCursor, and a

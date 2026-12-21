@@ -79,6 +79,7 @@ type state struct {
 	// ones into, one per month per dimension tuple.
 	monthly map[metering.AggregateKey]metering.Aggregate
 	records map[string][]metering.Record
+	held    int // the records of every ring together
 }
 
 func newState() *state {
@@ -121,6 +122,7 @@ func (st *state) clone() *state {
 		aggregates: maps.Clone(st.aggregates),
 		monthly:    maps.Clone(st.monthly),
 		records:    maps.Clone(st.records),
+		held:       st.held,
 	}
 }
 

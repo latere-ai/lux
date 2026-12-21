@@ -353,10 +353,10 @@ type Journal interface {
 
 // Usage is the aggregate side of 009, and joins the interface with
 // it. Records are not rows in any mode: the durable record set is the
-// archive of 012, and AppendRecord feeds the process's own bounded
-// ring, metering.RecordsPerKey per key, which Records answers and GET
-// /v1/requests serves with source memory when no archive is
-// configured, on Postgres as on memory.
+// archive of 012, and without one AppendRecord feeds the process's own
+// bounded ring, metering.RecordsPerKey per key and
+// metering.RecordsInMemory in all, which Records answers and GET
+// /v1/requests serves with source memory, on Postgres as on memory.
 type Usage interface {
 	AddRows(ctx context.Context, rows []metering.Aggregate) error
 	QueryRows(ctx context.Context, q metering.Query) ([]metering.Row, error)
@@ -434,7 +434,8 @@ start-up log says in one line naming the three consequences: no
 recovery, every window starts empty, and this process is assumed to be
 the only replica, because two in-memory replicas cannot detect each
 other. `AppendRecord` keeps `metering.RecordsPerKey` records per key in
-a ring. A credential is sealed exactly as on Postgres and held as a
+a ring, and above `metering.RecordsInMemory` records in all drops the
+rings of the keys used longest ago. A credential is sealed exactly as on Postgres and held as a
 `Sealed` row ([[005-providers]]). The file mode below is this store
 loaded from a directory.
 

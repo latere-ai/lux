@@ -121,3 +121,8 @@ type Record struct {
 // RecordsPerKey is the size of the ring of records a replica keeps per
 // Key for GET /v1/requests when no archive is configured.
 const RecordsPerKey = 1000
+
+// RecordsInMemory bounds those rings together, about 60 MB of records.
+// Above it the Keys whose newest record is oldest lose their rings, so the
+// memory a replica holds does not grow with the Keys it has ever served.
+const RecordsInMemory = 50_000

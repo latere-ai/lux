@@ -97,7 +97,7 @@ type RecordSink interface {
 // metering.Record of every request, the gateway's record with the cost
 // the Model's pricing gives its tokens, priced false on a count and an
 // opaque route and for a Model with no pricing. Each record goes into
-// the store's per-Key ring at once and into this replica's hourly
+// the archive, or the store's per-Key ring without one, at once and into this replica's hourly
 // aggregate deltas, which Flush upserts through Store.Usage() on
 // LUX_METERING_FLUSH. The Recorder adds to none of the Key's or the
 // Budget's counters: those are the Limiter's, fed at admission and at
@@ -140,12 +140,14 @@ func NewRecorder(o RecorderOptions) *Recorder {
 func (r *Recorder) Record(rec gateway.Record) {
 	m := r.convert(rec)
 	if r.o.Archive != nil {
+		// GET /v1/requests reads the archive then, and nothing reads the ring.
 		r.o.Archive.Append(m)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), pricingTimeout)
-	defer cancel()
-	if err := r.o.Store.Usage().AppendRecord(ctx, m); err != nil {
-		r.o.Logger.ErrorContext(ctx, "metering: appending the record to the ring", "request", m.ID, "key", m.Key.ID, "err", err)
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), pricingTimeout)
+		if err := r.o.Store.Usage().AppendRecord(ctx, m); err != nil {
+			r.o.Logger.ErrorContext(ctx, "metering: appending the record to the ring", "request", m.ID, "key", m.Key.ID, "err", err)
+		}
+		cancel()
 	}
 	a := metering.AggregateOf(m)
 	r.mu.Lock()

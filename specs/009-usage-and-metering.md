@@ -407,7 +407,7 @@ a `limit` of at most 1000. The response carries the records and a
 exporter of [[012-request-log-and-events]] is configured, which is the
 durable and installation-wide answer, and `memory` otherwise, which is
 the replica's own ring of the last `metering.RecordsPerKey` records per
-key. A multi-replica installation without an archive is told by
+key, `metering.RecordsInMemory` in all. A multi-replica installation without an archive is told by
 `source` that it is reading one replica. The archive is read by
 `internal/reqlog`'s reader ([[012-request-log-and-events]]): the hours
 of the range that hold objects are found by listing, their objects are
@@ -512,6 +512,10 @@ func Intersect(q Query, owners []string, labels map[string]string) (Query, bool)
 
 // RecordsPerKey is the ring size per Key.
 const RecordsPerKey = 1000
+
+// RecordsInMemory bounds the rings together; the Keys used longest ago
+// lose theirs first.
+const RecordsInMemory = 50_000
 ```
 
 `Fold` is pure, which is what lets the aggregates be recomputed from

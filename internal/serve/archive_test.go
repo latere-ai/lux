@@ -26,8 +26,9 @@ func (a *archive) Append(r metering.Record) {
 }
 
 // TestRecorderFansOutToTheArchive is spec 012's seam on the Recorder:
-// every record reaches the archive once, priced as the ring's copy is,
-// and a Recorder without an archive hands nothing anywhere.
+// every record reaches the archive once and not the ring, which nothing
+// reads then, and a Recorder without an archive feeds the ring, with the
+// same cost.
 func TestRecorderFansOutToTheArchive(t *testing.T) {
 	h := newHarness(t)
 	sink := &archive{}
@@ -40,13 +41,22 @@ func TestRecorderFansOutToTheArchive(t *testing.T) {
 	if len(sink.recs) != 2 || sink.recs[0].ID != "req_1" || sink.recs[1].ID != "req_2" || sink.recs[0].Tokens.Input != 3 || sink.recs[0].Labels == nil {
 		t.Fatalf("archive got %+v", sink.recs)
 	}
-	ring, _, err := h.st.Usage().Records(t.Context(), metering.RecordQuery{From: h.clock().Add(-time.Hour), To: h.clock().Add(time.Hour)}, store.Page{})
-	if err != nil || len(ring) != 2 || ring[1].ID != sink.recs[0].ID || ring[1].Cost != sink.recs[0].Cost {
-		t.Fatalf("the ring holds %+v, %v", ring, err)
+	held := func() []metering.Record {
+		ring, _, err := h.st.Usage().Records(t.Context(), metering.RecordQuery{From: h.clock().Add(-time.Hour), To: h.clock().Add(time.Hour)}, store.Page{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ring
+	}
+	if ring := held(); len(ring) != 0 {
+		t.Fatalf("the ring holds %+v beside the archive", ring)
 	}
 	without := NewRecorder(RecorderOptions{Store: h.st, Now: h.clock, Logger: h.logger})
 	without.Record(rec)
 	if len(sink.recs) != 2 {
 		t.Fatal("a Recorder without an archive reached one")
+	}
+	if ring := held(); len(ring) != 1 || ring[0].ID != "req_1" || ring[0].Cost != sink.recs[0].Cost {
+		t.Fatalf("without an archive the ring holds %+v", ring)
 	}
 }
