@@ -89,7 +89,6 @@ func BenchmarkJSONArchiveBatchEncode(b *testing.B) {
 		bucket := &jsonBenchBucket{}
 		e := NewExporter(ExporterOptions{
 			Bucket: bucket, Replica: "replica-a", Now: func() time.Time { return time.Date(2026, 9, 14, 10, 30, 0, 0, time.UTC) },
-			NewID: func(time.Time) string { return "01JBENCH0000000000000000000" },
 		})
 		for _, r := range records {
 			e.Append(r)
@@ -120,7 +119,6 @@ func BenchmarkJSONArchiveObjectDecode(b *testing.B) {
 		bucket := &jsonBenchBucket{}
 		e := NewExporter(ExporterOptions{
 			Bucket: bucket, Replica: "replica-a", Now: func() time.Time { return time.Date(2026, 9, 14, 10, 30, 0, 0, time.UTC) },
-			NewID: func(time.Time) string { return "01JBENCH0000000000000000000" },
 		})
 		for i := range size.records {
 			e.Append(jsonBenchRecord(i))

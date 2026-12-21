@@ -35,6 +35,10 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **`GET /v1/requests` answers every request of its range, once.** With the
+  archive on, requests around the top of an hour could be missing from a range
+  that began or ended there, and requests whose write was tried again could be
+  listed twice. Objects already in the bucket are not rewritten.
 - **A `passthrough` Key stays under the Provider's `baseURL`.** A path with a
   `.` or `..` segment is `not_found`. An escaped slash in a passthrough path
   now reaches the provider as the caller wrote it instead of as a separator.

@@ -77,12 +77,10 @@ var fastRetry = retry.Policy{MaxAttempts: 2, Base: time.Nanosecond, Max: time.Na
 
 // harness is one bucket, clock, registry, and exporter.
 type harness struct {
-	c     *clock
-	srv   *s3test.Server
-	reg   *metrics.Registry
-	log   *logs
-	ids   int
-	idsMu sync.Mutex
+	c   *clock
+	srv *s3test.Server
+	reg *metrics.Registry
+	log *logs
 }
 
 func newHarness(t *testing.T) *harness {
@@ -90,19 +88,11 @@ func newHarness(t *testing.T) *harness {
 	return &harness{c: newClock(), srv: s3test.New(t, "archive"), reg: metrics.NewRegistry(), log: &logs{}}
 }
 
-// newID mints ordered, readable ULIDs.
-func (h *harness) newID(time.Time) string {
-	h.idsMu.Lock()
-	defer h.idsMu.Unlock()
-	h.ids++
-	return fmt.Sprintf("01ULID%020d", h.ids)
-}
-
 // exporter builds an exporter over the bucket with the replica named.
 func (h *harness) exporter(edit func(*ExporterOptions)) *Exporter {
 	o := ExporterOptions{
 		Bucket: h.srv.Client(true, s3.WithRetry(fastRetry)), Prefix: "lux/", Replica: "replica-a",
-		Metrics: h.reg, Logger: slog.New(slog.NewTextHandler(h.log, nil)), Now: h.c.Now, NewID: h.newID,
+		Metrics: h.reg, Logger: slog.New(slog.NewTextHandler(h.log, nil)), Now: h.c.Now,
 	}
 	if edit != nil {
 		edit(&o)
@@ -278,7 +268,7 @@ func TestArchiveBatching(t *testing.T) {
 	if ct, _ := h.srv.ContentType(key); ct != ContentType {
 		t.Fatalf("Content-Type %q", ct)
 	}
-	if !strings.HasPrefix(key, "lux/2026/09/14/10/replica-a-01ULID") || !strings.HasSuffix(key, ".ndjson") {
+	if !strings.HasPrefix(key, "lux/2026/09/14/10/replica-a-000000") || !strings.HasSuffix(key, ".ndjson") {
 		t.Fatalf("key %s", key)
 	}
 	got := h.lines(t, key)
@@ -312,10 +302,10 @@ func TestArchiveBatching(t *testing.T) {
 }
 
 // TestArchiveObjectKey: the key is <prefix>/yyyy/mm/dd/hh/<replica>-
-// <ulid>.ndjson with the UTC hour of the batch's first record, whatever
-// hour its later records fall in; the replica is the hostname reduced
-// to [a-z0-9-]; two objects of one replica sort in write order; the
-// defaults fill an empty option.
+// <ulid>.ndjson with the UTC hour of the object's records and the id of its
+// first; the replica is the hostname reduced to [a-z0-9-]; two objects of
+// one replica sort in the order their first requests started; the defaults
+// fill an empty option.
 func TestArchiveObjectKey(t *testing.T) {
 	first := time.Date(2026, 9, 14, 23, 59, 59, 0, time.FixedZone("plus-two", 2*3600))
 	if got := objectKey("lux/", "pod-7", first, "01ULID"); got != "lux/2026/09/14/21/pod-7-01ULID.ndjson" {
@@ -333,8 +323,8 @@ func TestArchiveObjectKey(t *testing.T) {
 	e := h.exporter(func(o *ExporterOptions) { o.FlushSize = 3 })
 	at := h.c.Now().Add(59 * time.Minute) // 11:29
 	e.Append(record(1, at))
-	e.Append(record(2, at.Add(time.Hour)))
-	e.Append(record(3, at.Add(2*time.Hour)))
+	e.Append(record(2, at.Add(15*time.Minute)))
+	e.Append(record(3, at.Add(30*time.Minute)))
 	if err := e.Flush(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -344,15 +334,89 @@ func TestArchiveObjectKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := h.srv.Keys()
-	if len(keys) != 2 || keys[0] != "lux/2026/09/14/11/replica-a-01ULID00000000000000000001.ndjson" || keys[1] != "lux/2026/09/14/14/replica-a-01ULID00000000000000000002.ndjson" {
+	if len(keys) != 2 || keys[0] != "lux/2026/09/14/11/replica-a-000001.ndjson" || keys[1] != "lux/2026/09/14/14/replica-a-000004.ndjson" {
 		t.Fatalf("keys %v", keys)
 	}
 	if err := e.Flush(t.Context()); err != nil || len(h.srv.Keys()) != 2 {
 		t.Fatalf("an empty flush wrote: %v %v", err, h.srv.Keys())
 	}
 	d := NewExporter(ExporterOptions{Bucket: h.srv.Client(true)})
-	if d.o.Prefix != DefaultPrefix || d.o.Replica == "" || d.o.FlushSize != FlushSize || d.o.FlushInterval != FlushInterval || d.o.Cap != BufferCap || d.o.Logger == nil || d.o.Now == nil || len(d.o.NewID(time.Now())) != 26 {
+	if d.o.Prefix != DefaultPrefix || d.o.Replica == "" || d.o.FlushSize != FlushSize || d.o.FlushInterval != FlushInterval || d.o.Cap != BufferCap || d.o.Logger == nil || d.o.Now == nil {
 		t.Fatalf("defaults %+v", d.o)
+	}
+}
+
+// TestArchiveFilesEachRecordUnderItsHour: a batch that holds records of two
+// hours writes them under each record's own, a request that ended an hour
+// after it started included, so a query of either hour answers all of its
+// records and none of the other's.
+func TestArchiveFilesEachRecordUnderItsHour(t *testing.T) {
+	h := newHarness(t)
+	e := h.exporter(nil)
+	eleven := h.c.Now().Truncate(time.Hour).Add(time.Hour)
+	for _, batch := range [][]metering.Record{
+		{record(1, eleven.Add(-10*time.Second)), record(2, eleven.Add(20*time.Second))},
+		{record(3, eleven.Add(time.Minute)), record(4, eleven.Add(-3*time.Minute)), record(5, eleven.Add(2*time.Minute))},
+	} {
+		for _, r := range batch {
+			e.Append(r)
+		}
+		if err := e.Flush(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rd := NewReader(h.srv.Client(true), "lux/", "")
+	for from, want := range map[time.Time][]string{
+		eleven.Add(-time.Hour): {"req_000001", "req_000004"},
+		eleven:                 {"req_000002", "req_000003", "req_000005"},
+	} {
+		got, _, err := rd.List(t.Context(), metering.RecordQuery{From: from, To: from.Add(time.Hour)}, store.Page{})
+		if err != nil || !slices.Equal(ids(got), want) {
+			t.Errorf("the hour from %s = %v, %v, want %v", from.Format("15:04"), ids(got), err, want)
+		}
+	}
+}
+
+// failsOnce refuses the nth PutObject alone.
+type failsOnce struct {
+	Bucket
+	n int
+}
+
+func (b *failsOnce) PutObject(ctx context.Context, key string, body s3.Body) (string, error) {
+	if b.n--; b.n == 0 {
+		return "", errors.New("the bucket is not answering")
+	}
+	return b.Bucket.PutObject(ctx, key, body)
+}
+
+// TestArchiveRetryHoldsNoRecordTwice: a batch whose second object fails is
+// written again whole at the next flush, with what was appended since, and
+// the object that was already written is replaced, not repeated.
+func TestArchiveRetryHoldsNoRecordTwice(t *testing.T) {
+	h := newHarness(t)
+	e := h.exporter(func(o *ExporterOptions) {
+		o.Bucket, o.PartitionLabel = &failsOnce{Bucket: o.Bucket, n: 2}, "context"
+	})
+	add := func(i int, context string) {
+		r := record(i, h.c.Now())
+		r.Labels = map[string]string{"context": context}
+		e.Append(r)
+	}
+	add(1, "personal")
+	add(2, "team")
+	if err := e.Flush(t.Context()); err == nil || e.Len() != 2 {
+		t.Fatalf("the first flush: %v, %d waiting", err, e.Len())
+	}
+	h.c.advance(FlushInterval)
+	add(3, "personal")
+	if err := e.Flush(t.Context()); err != nil || e.Len() != 0 {
+		t.Fatalf("the second flush: %v, %d waiting", err, e.Len())
+	}
+	got := ids(h.archived(t))
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"req_000001", "req_000002", "req_000003"}) {
+		t.Fatalf("archived %v", got)
 	}
 }
 

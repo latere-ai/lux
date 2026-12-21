@@ -73,7 +73,8 @@ type ExporterOptions struct {
 	// PartitionLabel is LUX_REQUESTLOG_PARTITION_LABEL: a Key label whose
 	// value is a segment of every object key after the prefix, so a
 	// bucket's lifecycle rules can differ per partition (spec 038). A
-	// batch writes one object per partition; empty is one object.
+	// batch writes one object per partition and hour; empty is one
+	// partition.
 	PartitionLabel string
 	// FlushSize, FlushInterval, and Cap replace the figures above when
 	// positive.
@@ -86,9 +87,6 @@ type ExporterOptions struct {
 	Logger *slog.Logger
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
-	// NewID mints the ULID of an object key from the clock; nil mints
-	// through v1.NewID.
-	NewID func(now time.Time) string
 }
 
 // Exporter is the archive side of the Recorder: Append is the
@@ -129,9 +127,6 @@ func NewExporter(o ExporterOptions) *Exporter {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
-	}
-	if o.NewID == nil {
-		o.NewID = func(now time.Time) string { return v1.NewID("", now, nil) }
 	}
 	e := &Exporter{o: o, ring: newRing(o.Cap), wake: make(chan struct{}, 1)}
 	if o.Metrics != nil {
@@ -184,8 +179,9 @@ func (e *Exporter) Dropped() uint64 {
 // Len is how many records wait in the ring.
 func (e *Exporter) Len() int { return e.ring.len() }
 
-// Flush writes one batch, the oldest records up to the flush size, as
-// one object, or nothing when the ring is empty. The batch stays in the
+// Flush writes one batch, the oldest records up to the flush size, or
+// nothing when the ring is empty: one object per partition and hour, so
+// every record is under the hour a query looks for it in. The batch stays in the
 // ring while it is written and is removed once the bucket has it, so a
 // write that fails after the client's attempts leaves it at the head for
 // the next flush and returns the error.
@@ -199,10 +195,9 @@ func (e *Exporter) Flush(ctx context.Context) error {
 	// same error for ever.
 	var body bytes.Buffer
 	enc := jsontext.NewEncoder(&body, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
-	// One object per partition, in the order the partitions first
-	// appear; the batch leaves the ring once every one is written, so a
-	// failure writes the whole batch again at the next flush and the
-	// partitions already written hold those records twice.
+	// The batch leaves the ring once every object is written, so a failure
+	// writes the whole batch again at the next flush. An object is named by
+	// its first record, so that flush replaces the ones already written.
 	for _, part := range partitions(batch, e.o.PartitionLabel) {
 		body.Reset()
 		for _, r := range part.records {
@@ -212,7 +207,8 @@ func (e *Exporter) Flush(ctx context.Context) error {
 				return fmt.Errorf("encoding the batch: %w", err)
 			}
 		}
-		key := objectKey(path.Join(e.o.Prefix, part.name), e.o.Replica, part.records[0].At, e.o.NewID(e.o.Now()))
+		first := part.records[0]
+		key := objectKey(path.Join(e.o.Prefix, part.name), e.o.Replica, first.At, strings.TrimPrefix(first.ID, v1.PrefixRequest))
 		b := s3.BytesBody(body.Bytes())
 		b.ContentType = ContentType
 		if _, err := e.o.Bucket.PutObject(ctx, key, b); err != nil {
@@ -228,30 +224,32 @@ func (e *Exporter) Flush(ctx context.Context) error {
 // ends alphanumeric.
 const Unlabeled = "_"
 
-// partition is the records of one batch that share a partition.
+// partition is the records of one batch that share an object: one value of
+// the partition label, empty without a label, and one hour.
 type partition struct {
 	name    string
 	records []metering.Record
 }
 
 // partitions splits a batch by the value of label on each record's Key
-// labels, in the order each value first appears; with no label the
-// batch is one partition whose name is empty.
+// labels and by the hour the record's request started in, in the order each
+// pair first appears; with no label every name is empty.
 func partitions(batch []metering.Record, label string) []partition {
-	if label == "" {
-		return []partition{{records: batch}}
-	}
+	type object struct{ name, hour string }
 	var out []partition
-	index := map[string]int{}
+	index := map[object]int{}
 	for _, r := range batch {
-		name := r.Labels[label]
-		if name == "" {
-			name = Unlabeled
+		name := ""
+		if label != "" {
+			if name = r.Labels[label]; name == "" {
+				name = Unlabeled
+			}
 		}
-		i, ok := index[name]
+		o := object{name, hourPrefix(r.At)}
+		i, ok := index[o]
 		if !ok {
 			i = len(out)
-			index[name] = i
+			index[o] = i
 			out = append(out, partition{name: name})
 		}
 		out[i].records = append(out[i].records, r)
@@ -299,7 +297,7 @@ func (e *Exporter) drain(ctx context.Context) {
 }
 
 // objectKey is <prefix>/yyyy/mm/dd/hh/<replica>-<ulid>.ndjson, the hour
-// that of first in UTC.
+// that of first in UTC and the ulid the first record's.
 func objectKey(prefix, replica string, first time.Time, ulid string) string {
 	return path.Join(prefix, hourPrefix(first), replica+"-"+ulid+".ndjson")
 }

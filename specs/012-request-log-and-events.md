@@ -249,19 +249,22 @@ The archive object key is
 
 and with `LUX_REQUESTLOG_PARTITION_LABEL` set
 ([038-usage-retention](.archive/038-usage-retention.md)) the value of that Key label, `_` for a Key
-without it, is a segment after the prefix, one object per value a batch
+without it, is a segment after the prefix, at least one object per value a batch
 holds, so a bucket's lifecycle rule acts on each partition alone:
 
 ```
 <LUX_S3_PREFIX>/<value>/<yyyy>/<mm>/<dd>/<hh>/<replica>-<ulid>.ndjson
 ```
 
-`<yyyy>/<mm>/<dd>/<hh>` is the UTC hour of the batch's **first**
-record, so a record never moves between hours after the fact and a
-reader of one hour reads every object under one prefix. `<replica>` is
+`<yyyy>/<mm>/<dd>/<hh>` is the UTC hour of the record's `at`, the start
+of its request: a batch that holds records of two hours writes one
+object for each, so a record never moves between hours and a reader of
+one hour reads every object under one prefix. `<replica>` is
 the process's hostname lowered and reduced to `[a-z0-9-]`, which is the
-Pod name in a Deployment, so two replicas never collide; `<ulid>` makes
-the key unique and sorts the objects of one replica in write order.
+Pod name in a Deployment, so two replicas never collide; `<ulid>` is
+the id of the object's first record, which makes the key unique, sorts
+the objects of one replica by the start of their first requests, and
+lets a batch that is written again replace what its first attempt wrote.
 The layout is by hour because `GET /v1/requests` answers a `from` and
 `to` range: a range lists one prefix per hour it covers and nothing
 else.
@@ -317,7 +320,7 @@ the UTC hours of the range that hold objects, found by a delimited
 with the hour's prefix and `StartAfter` for paging, then `GetObject` per
 object, decoded one line at a time with the filters applied while
 reading, in listing order within an hour, which is by replica and then
-write order. A page with a `limit` ends after `reqlog.PageReads` bucket
+by the start of each object's first request. A page with a `limit` ends after `reqlog.PageReads` bucket
 calls once it has moved past where it resumed, so it may hold fewer
 records than `limit`, or none, with a cursor
 ([request history paging](.archive/041-request-history-paging.md)). The
@@ -410,8 +413,8 @@ Design above:
   and the oldest record is the one dropped in every case.
 - The hot path bound is held at the 99.9th percentile of 50 100 appends,
   a millisecond, and twenty under the race detector.
-- The archive's order within an hour is the listing's, replica then
-  write order; a cursor naming an hour outside the range is
+- The archive's order within an hour is the listing's, replica then the
+  start of each object's first request; a cursor naming an hour outside the range is
   `store.ErrInvalidCursor`.
 - Records reach the exporter through `RecorderOptions.Archive`, a
   `serve.RecordSink`, the smaller of the two seams the dispatch offered.
