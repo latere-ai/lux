@@ -40,25 +40,11 @@ func (u usage) AddRows(ctx context.Context, rows []metering.Aggregate) error {
 	err := u.s.write(ctx, func(q pgx.Tx) error {
 		batch := &pgx.Batch{}
 		for _, a := range ordered {
-			labels, err := labelsText(a.Labels)
+			args, err := upsertArgs(a)
 			if err != nil {
 				return err
 			}
-			batch.Queue(`
-				INSERT INTO usage_hourly (bucket, key_id, model_id, provider_id, owner, door, status, currency, labels,
-					requests, input_tokens, output_tokens, cached_input_tokens, cache_write_tokens, cost_micro, unpriced)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-				ON CONFLICT (bucket, key_id, model_id, provider_id, owner, door, status, currency) DO UPDATE SET
-					labels = excluded.labels,
-					requests = usage_hourly.requests + excluded.requests,
-					input_tokens = usage_hourly.input_tokens + excluded.input_tokens,
-					output_tokens = usage_hourly.output_tokens + excluded.output_tokens,
-					cached_input_tokens = usage_hourly.cached_input_tokens + excluded.cached_input_tokens,
-					cache_write_tokens = usage_hourly.cache_write_tokens + excluded.cache_write_tokens,
-					cost_micro = usage_hourly.cost_micro + excluded.cost_micro,
-					unpriced = usage_hourly.unpriced + excluded.unpriced`,
-				a.Bucket.UTC(), a.KeyID, a.ModelID, a.ProviderID, a.Owner, string(a.Door), string(a.Status), a.Currency, labels,
-				a.Requests, a.InputTokens, a.OutputTokens, a.CachedInputTokens, a.CacheWriteTokens, a.Cost, a.Unpriced)
+			batch.Queue(upsertHourly, args...)
 		}
 		return q.SendBatch(ctx, batch).Close()
 	})
@@ -182,7 +168,7 @@ const upsertMonthly = `
 		cost_micro = usage_monthly.cost_micro + excluded.cost_micro,
 		unpriced = usage_monthly.unpriced + excluded.unpriced`
 
-// upsertHourly is AddRows's upsert, for a redaction's rewrite.
+// upsertHourly adds an hour's sums into its row and keeps the last labels.
 const upsertHourly = `
 	INSERT INTO usage_hourly (bucket, key_id, model_id, provider_id, owner, door, status, currency, labels,
 		requests, input_tokens, output_tokens, cached_input_tokens, cache_write_tokens, cost_micro, unpriced)
