@@ -517,7 +517,7 @@ func TestDiscoveryStoreFailures(t *testing.T) {
 	d.Tick(ended)
 	d.Tail(ended)
 	d.List(ended, p)
-	d.recordFailure(ended, p, fmt.Errorf("x"))
+	d.recordError(ended, p, "x")
 	if len(h.models(t, "")) != 0 {
 		t.Fatal("an ended context wrote a Model")
 	}
@@ -615,6 +615,48 @@ func TestDiscoveryStartsDisabled(t *testing.T) {
 	}
 }
 
+// TestFailedListIsNamedUntilOneSucceeds: a list that failed, one that ran
+// into the Provider's timeout included, is in status.health.lastError and
+// stays there while the probes succeed, until a list does. A probe's own
+// error takes its place.
+func TestFailedListIsNamedUntilOneSucceeds(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	up := &stub{pages: map[string]string{"": openaiList("gpt-5")}, hold: make(chan struct{})}
+	p := h.provider(t, "openai", v1.DialectOpenAI, serveStub(t, up), func(p *v1.Provider) { p.Spec.Timeout = "50ms" })
+	d, job := h.discovery("a"), h.health("a")
+	d.acquire(ctx)
+	job.acquire(ctx)
+	lastError := func() string {
+		t.Helper()
+		got := h.get(t, p.Status.ID).Status.Health
+		if got == nil {
+			t.Fatal("no status.health")
+		}
+		return got.LastError
+	}
+	d.Tick(ctx)
+	timedOut := lastError()
+	if !strings.HasPrefix(timedOut, "model list: ") || !strings.Contains(timedOut, "deadline exceeded") {
+		t.Fatalf("lastError after a list that timed out: %q", timedOut)
+	}
+	close(up.hold)
+	job.Tick(ctx)
+	if got := lastError(); got != timedOut {
+		t.Fatalf("lastError after a good probe: %q, want %q", got, timedOut)
+	}
+	d.Tick(ctx)
+	if got := lastError(); got != "" {
+		t.Fatalf("lastError after a good list: %q", got)
+	}
+	up.set(http.StatusUnauthorized, "no")
+	d.Tick(ctx)
+	job.Tick(ctx)
+	if got := lastError(); got != "credential refused: 401" {
+		t.Fatalf("lastError after a refused probe: %q", got)
+	}
+}
+
 // TestDiscoveryFailureKeepsTheHealthState: the list's failure replaces
 // lastError and leaves the state the health job published, so a failure
 // recorded after the job moved the state never writes the old one back.
@@ -631,7 +673,7 @@ func TestDiscoveryFailureKeepsTheHealthState(t *testing.T) {
 	// state: it still says Healthy.
 	p.Status.Health = &v1.HealthStatus{State: v1.HealthHealthy}
 	d := h.discovery("a")
-	d.recordFailure(t.Context(), p, fmt.Errorf("refused"))
+	d.recordError(t.Context(), p, "model list: refused")
 	got := h.get(t, p.Status.ID).Status.Health
 	if got == nil || got.State != v1.HealthUnreachable || !got.Since.Equal(since) || got.LastError != "model list: refused" {
 		t.Fatalf("health after the failure = %+v", got)

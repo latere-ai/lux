@@ -35,6 +35,10 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A failed model list stays in `status.health.lastError` until one succeeds.**
+  The next good probe erased it 30 seconds later, and a list that ran into the
+  Provider's timeout was never written there, so a catalog could be old with
+  nothing to say so.
 - **One replica at a time checks and lists Providers, also when they are slow.**
   Providers that did not answer kept the replica in charge from renewing its
   lease, so a second one did the same work and events such as

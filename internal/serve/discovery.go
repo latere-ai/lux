@@ -304,7 +304,7 @@ func relist(e store.Event) bool {
 // discovered Models: new names are resolved and created, names the list
 // no longer carries are deleted, and a declared Model of a name is never
 // touched. A failed or empty list changes no object and is written to
-// status.health.lastError; one that ctx ended says nothing of the Provider
+// status.health.lastError, where it stays until a list succeeds; one that ctx ended says nothing of the Provider
 // and is not.
 func (d *Discovery) List(ctx context.Context, p *v1.Provider) {
 	listing, cancel := context.WithTimeout(ctx, timeoutOf(p))
@@ -318,13 +318,16 @@ func (d *Discovery) List(ctx context.Context, p *v1.Provider) {
 	}
 	if err != nil {
 		d.o.Logger.ErrorContext(ctx, "discovery: the list failed, the catalog stands", "provider", p.Status.ID, "name", p.Metadata.Name, "err", err)
-		d.recordFailure(ctx, p, err)
+		d.recordError(ctx, p, listErrorPrefix+err.Error())
 		return
 	}
 	result, err := d.apply(ctx, p, filter(p, candidates))
 	if err != nil {
 		d.o.Logger.ErrorContext(ctx, "discovery: writing the catalog", "provider", p.Status.ID, "name", p.Metadata.Name, "err", err)
 		return
+	}
+	if listFailed(p) {
+		d.recordError(ctx, p, "")
 	}
 	d.o.Logger.InfoContext(ctx, "discovery: listed", "provider", p.Status.ID, "name", p.Metadata.Name, "models", result.count, "created", result.created, "updated", result.updated, "removed", result.removed, "refused", len(result.warnings))
 }
@@ -543,12 +546,22 @@ func shapeOf(m *v1.Model) string {
 	return string(data)
 }
 
-// recordFailure writes the list's failure to status.health.lastError.
-// The write carries no state, so the store replaces lastError alone and the
-// state and times the health job wrote stay as they are, however the job
-// moved them since this replica read the Provider.
-func (d *Discovery) recordFailure(ctx context.Context, p *v1.Provider, cause error) {
-	next := v1.HealthStatus{LastError: "model list: " + cause.Error()}
+// listErrorPrefix begins a status.health.lastError that a model list left,
+// which the health job keeps until a list succeeds.
+const listErrorPrefix = "model list: "
+
+// listFailed reports whether the Provider's lastError is of a model list.
+func listFailed(p *v1.Provider) bool {
+	return p.Status.Health != nil && strings.HasPrefix(p.Status.Health.LastError, listErrorPrefix)
+}
+
+// recordError writes what became of the list to status.health.lastError:
+// its failure, or "" when it succeeded after one. The write carries no
+// state, so the store replaces lastError alone and the state and times the
+// health job wrote stay as they are, however the job moved them since this
+// replica read the Provider.
+func (d *Discovery) recordError(ctx context.Context, p *v1.Provider, lastError string) {
+	next := v1.HealthStatus{LastError: lastError}
 	if err := d.o.Store.Objects().PutStatus(ctx, v1.KindProvider, p.Status.ID, store.ProviderObserved{Health: &next}); err != nil {
 		d.o.Logger.ErrorContext(ctx, "discovery: writing status.health.lastError", "provider", p.Status.ID, "err", err)
 	}

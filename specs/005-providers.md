@@ -528,7 +528,7 @@ under the cap above.
 | `status.version` | the store ([[010-state]]) | at every write of the row |
 | `status.updatedAt`, `status.warnings` | the API | at every apply |
 | `status.credential` | the API | at create and at every apply that carries a value; `version` counts values, not wraps, so a re-wrap leaves it alone; the shape is `{set, version, updatedAt}` as the custody section says |
-| `status.health` | the `health` lease holder | at every change of state, and `lastProbeAt` at every probe; the `discovery` lease holder writes `lastError` alone after a failed list, keeping the other members |
+| `status.health` | the `health` lease holder | at every change of state, and `lastProbeAt` at every probe; the `discovery` lease holder writes `lastError` alone after a failed list, keeping the other members, and that error, which begins with `model list: `, stays until a list succeeds or a probe has an error of its own |
 | `status.discovered` | the `discovery` lease holder | at every successful list: `count`, `at`, and the refused-name `warnings` |
 
 Deleting a Provider that a declared Model still targets is refused with

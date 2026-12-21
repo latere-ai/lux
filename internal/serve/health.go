@@ -4,6 +4,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -506,7 +507,8 @@ func (h *Health) machineFor(id string) *machine {
 // publish brings status.health to the state of the Provider's machine:
 // written after every probe and otherwise only when the state differs from
 // the published one, in which case it also refreshes the Models and raises
-// the event. It reports whether the published state changed. The caller
+// the event. Unless a probe has an error of its own to report, the failure
+// of the last model list stays in lastError. It reports whether the published state changed. The caller
 // holds work.
 func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, probed bool) (changed bool) {
 	id := p.Status.ID
@@ -527,6 +529,9 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, 
 	if probed {
 		next.LastProbeAt = now
 		next.LastError = lastError
+	}
+	if !probed || lastError == "" {
+		next.LastError = cmp.Or(h.listError(ctx, p), next.LastError)
 	}
 	if changed {
 		next.Since = now
@@ -564,6 +569,25 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, 
 		// Only reaching and leaving Unreachable raise an event.
 	}
 	return true
+}
+
+// listError is the lastError the discovery job left for a Provider whose
+// models it lists, and "" when the last error is not from a list. It reads
+// the store, because the discovery job may have written since the tick
+// read the Provider, on another replica as well.
+func (h *Health) listError(ctx context.Context, p *v1.Provider) string {
+	if p.Spec.Discovery.Mode != v1.DiscoveryAuto {
+		return ""
+	}
+	obj, _, err := h.o.Store.Objects().Get(ctx, v1.KindProvider, p.Status.ID)
+	if err != nil {
+		h.o.Logger.ErrorContext(ctx, "health: reading status.health.lastError", "provider", p.Status.ID, "err", err)
+		return ""
+	}
+	if stored, ok := obj.(*v1.Provider); ok && listFailed(stored) {
+		return stored.Status.Health.LastError
+	}
+	return ""
 }
 
 // tunnelTick is the registry's reading of a tunneled Provider on the
@@ -663,7 +687,7 @@ func (h *Health) resetToUnknown(ctx context.Context, p *v1.Provider) (changed bo
 		h.o.Logger.ErrorContext(ctx, "health: the table refused a reset", "provider", id, "err", err)
 		return false
 	}
-	next := v1.HealthStatus{State: v1.HealthUnknown, Since: h.o.Now().UTC(), LastProbeAt: prev.LastProbeAt}
+	next := v1.HealthStatus{State: v1.HealthUnknown, Since: h.o.Now().UTC(), LastProbeAt: prev.LastProbeAt, LastError: h.listError(ctx, p)}
 	if err := h.o.Store.Objects().PutStatus(ctx, v1.KindProvider, id, store.ProviderObserved{Health: &next}); err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: writing status.health", "provider", id, "state", next.State, "err", err)
 		return false
