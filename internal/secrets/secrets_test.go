@@ -367,16 +367,29 @@ func TestHelpersRefuseABadKey(t *testing.T) {
 // TestCheckPassesAStoreFailureThrough: a row that cannot be read is the
 // store's failure, wrapped with the provider id and passed through.
 func TestCheckPassesAStoreFailureThrough(t *testing.T) {
-	_, err := Check(t.Context(), listing{}, keyring(t, 1))
-	if !errors.Is(err, store.ErrNotFound) || !strings.Contains(err.Error(), "prv_gone") {
+	unread := errors.New("the store went away")
+	_, err := Check(t.Context(), listing{err: unread}, keyring(t, 1))
+	if !errors.Is(err, unread) || !strings.Contains(err.Error(), "prv_one") {
 		t.Fatalf("Check() = %v", err)
 	}
 }
 
-// listing is a Credentials that lists one row and cannot read it.
-type listing struct{ store.Credentials }
+// TestCheckSkipsARowDeletedMeanwhile: a Provider deleted between the list
+// of the rows and the read of its own is no failure and no row.
+func TestCheckSkipsARowDeletedMeanwhile(t *testing.T) {
+	if n, err := Check(t.Context(), listing{err: store.ErrNotFound}, keyring(t, 1)); n != 0 || err != nil {
+		t.Fatalf("Check() = %d, %v", n, err)
+	}
+}
 
-func (listing) List(context.Context) ([]string, error) { return []string{"prv_gone"}, nil }
-func (listing) Get(context.Context, string) (store.Sealed, error) {
-	return store.Sealed{}, store.ErrNotFound
+// listing is a Credentials that lists one row and answers its read with
+// err.
+type listing struct {
+	store.Credentials
+	err error
+}
+
+func (listing) List(context.Context) ([]string, error) { return []string{"prv_one"}, nil }
+func (l listing) Get(context.Context, string) (store.Sealed, error) {
+	return store.Sealed{}, l.err
 }

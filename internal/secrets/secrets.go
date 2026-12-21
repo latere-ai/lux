@@ -240,24 +240,30 @@ func gcm(key []byte) (cipher.AEAD, error) {
 // creds under k. It returns how many rows there are and, when any row
 // opens under no listed key, one error naming those Providers by id in
 // the store's order, which is the start-up failure of luxd serve and the
-// credentials row of luxd check.
+// credentials row of luxd check. A row that goes with its Provider while
+// Check runs, which a replica that serves may delete, is not counted.
 func Check(ctx context.Context, creds store.Credentials, k *Keyring) (int, error) {
 	ids, err := creds.List(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("secrets: listing the credential rows: %w", err)
 	}
+	rows := 0
 	var unopenable []string
 	for _, id := range ids {
 		row, err := creds.Get(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return 0, fmt.Errorf("secrets: reading the credential row of %s: %w", id, err)
 		}
+		rows++
 		if _, err := k.Unwrap(id, row); err != nil {
 			unopenable = append(unopenable, id)
 		}
 	}
 	if len(unopenable) > 0 {
-		return len(ids), fmt.Errorf("%d of %d credential rows open under no listed key: providers %s", len(unopenable), len(ids), strings.Join(unopenable, ", "))
+		return rows, fmt.Errorf("%d of %d credential rows open under no listed key: providers %s", len(unopenable), rows, strings.Join(unopenable, ", "))
 	}
-	return len(ids), nil
+	return rows, nil
 }
