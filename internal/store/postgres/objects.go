@@ -321,6 +321,17 @@ func (o objects) List(ctx context.Context, kind string, f store.Filter, p store.
 	return out, next, nil
 }
 
+// LockReferences implements store.Objects: the advisory lock every Key
+// write takes, held to the end of the enclosing transaction. Each later
+// statement reads what is committed by then, so a check after it sees every
+// write that held the lock before.
+func (o objects) LockReferences(ctx context.Context) error {
+	if o.s.tx == nil {
+		return store.ErrNoTransact
+	}
+	return named("Objects.LockReferences", lockKeyWrites(ctx, o.s.tx))
+}
+
 // Delete implements store.Objects: the row is marked, so its name is
 // free at once and its id never is.
 func (o objects) Delete(ctx context.Context, kind, id string) error {

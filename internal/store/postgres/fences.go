@@ -15,7 +15,8 @@ import (
 
 type keyFences struct{ s *Store }
 
-// All credential writers take this lock before inspecting names. Transaction
+// All credential writers take this lock before inspecting names, and so does
+// LockReferences for the checks of what a Key or a Model names. Transaction
 // scope includes the enclosing apply/rotation, not merely a Put savepoint.
 // Reads and inference never take it. Two int32 keys reserve a separate advisory
 // lock namespace from the schema migrator's bigint lock.

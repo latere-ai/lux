@@ -494,8 +494,8 @@ The estimated cost is the reservation's tokens priced by the Model's
 arithmetic the Limiter holds as `costOf` until that package lands and
 replaces it; after the response the measured cost replaces it in the
 delta. The Budgets a Key draws from are read through the Key cache, and
-a Budget that is gone, which `budget_in_use` forbids and a delete in
-flight can leave for a moment, is drawn from by no Key. When several
+a Budget that is gone, which `budget_in_use` and the write of a Key
+forbid, is drawn from by no Key. When several
 Budgets refuse at once, the detail names each, each announces its own
 exhaustion, and `Retry-After` is the latest reset among them, absent
 when one never resets ([037-several-budgets-per-key](.archive/037-several-budgets-per-key.md)). The bound this
@@ -581,8 +581,9 @@ it ([037-several-budgets-per-key](.archive/037-several-budgets-per-key.md)), `st
 window's reset, or absent for `none`; `status.state` is `Exhausted`
 while `spent` is at or over `amount` and `Open` otherwise. Deleting a
 Budget that Keys still name is refused with `budget_in_use`, 409
-([[011-api]]), so a Key never points at nothing; an operator disables
-the Keys or moves them first. Raising `amount` on an `Exhausted` Budget
+([[011-api]]), and a Key whose Budget is deleted while it is applied is
+refused with `not_found`, so a Key never points at nothing; an operator
+disables the Keys or moves them first. Raising `amount` on an `Exhausted` Budget
 returns it to `Open` at the next request. Changing `window` or
 `currency` is immutable by [[003-manifest-contract]], because a counter
 keyed by window number under one rule cannot be reinterpreted under

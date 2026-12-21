@@ -16,12 +16,58 @@ import (
 
 // references is the auth.Catalog of one apply over the store: the
 // objects a manifest may name, by name or by id, and the Models a
-// selector matches now. It remembers the Budgets it answered, by the
-// reference the manifest wrote, so the Key's status.budget and
-// status.budgets carry each id beside its name.
+// selector matches now. It remembers the Budgets and Providers it
+// answered, by the reference the manifest wrote, so the Key's
+// status.budget and status.budgets carry each id beside its name, and
+// recheck knows which objects the manifest was resolved on.
 type references struct {
-	objects store.Objects
-	budgets map[string]*v1.Budget
+	objects   store.Objects
+	budgets   map[string]*v1.Budget
+	providers map[string]*v1.Provider
+}
+
+// recheck refuses the write of a Key or a Model whose Budget or Provider
+// was deleted since the reference was resolved, as Resolve refuses one that
+// was gone before. It runs in the write's own transaction, under the lock
+// the delete holds while it looks for what still names the object.
+func (r *references) recheck(ctx context.Context, tx store.Store, obj v1.Object) error {
+	still := func(kind, ref, id, path string) error {
+		_, _, err := tx.Objects().Get(ctx, kind, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return refuse(CodeNotFound, fmt.Sprintf("%s %q was deleted while the manifest was applied", kind, ref), path)
+		}
+		return err
+	}
+	switch x := obj.(type) {
+	case *v1.Key:
+		if err := tx.Objects().LockReferences(ctx); err != nil {
+			return err
+		}
+		if b := r.budgets[x.Spec.Budget]; b != nil {
+			if err := still(v1.KindBudget, x.Spec.Budget, b.Status.ID, "spec.budget"); err != nil {
+				return err
+			}
+		}
+		for i, ref := range x.Spec.Budgets {
+			if b := r.budgets[ref]; b != nil {
+				if err := still(v1.KindBudget, ref, b.Status.ID, fmt.Sprintf("spec.budgets[%d]", i)); err != nil {
+					return err
+				}
+			}
+		}
+	case *v1.Model:
+		if err := tx.Objects().LockReferences(ctx); err != nil {
+			return err
+		}
+		for i, t := range x.Spec.Targets {
+			if p := r.providers[t.Provider]; p != nil {
+				if err := still(v1.KindProvider, t.Provider, p.Status.ID, fmt.Sprintf("spec.targets[%d].provider", i)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Provider implements auth.Catalog.
@@ -34,6 +80,10 @@ func (r *references) Provider(ctx context.Context, nameOrID string) (*v1.Provide
 	if !ok {
 		return nil, fmt.Errorf("Provider %q: the store holds a %T under the reference", nameOrID, obj)
 	}
+	if r.providers == nil {
+		r.providers = map[string]*v1.Provider{}
+	}
+	r.providers[nameOrID] = p
 	return p, nil
 }
 

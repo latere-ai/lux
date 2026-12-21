@@ -185,6 +185,13 @@ func (o iObjects) PutStatus(ctx context.Context, kind, id string, observed any) 
 	return err
 }
 
+func (o iObjects) LockReferences(ctx context.Context) error {
+	ctx, done := o.s.begin(ctx, "Objects.LockReferences", "")
+	err := o.Objects.LockReferences(ctx)
+	done(err)
+	return err
+}
+
 func (o iObjects) Prune(ctx context.Context, before time.Time) (int, error) {
 	ctx, done := o.s.begin(ctx, "Objects.Prune", "")
 	n, err := o.Objects.Prune(ctx, before)

@@ -198,6 +198,13 @@ type Objects interface {
 	// version and never conflicts: every observed member has one writer,
 	// the lease holder of its job, and Put never writes one.
 	PutStatus(ctx context.Context, kind, id string, observed any) error
+	// LockReferences lets one Transact at a time, across replicas, past
+	// it until that Transact ends: the API takes it before it writes a
+	// Key or a declared Model and before it deletes a Budget or a
+	// Provider, so budget_in_use, provider_in_use, and the reference a
+	// manifest resolved still hold when the write commits. Outside a
+	// Transact it is ErrNoTransact.
+	LockReferences(ctx context.Context) error
 	// Prune removes deleted rows older than before whose journal rows
 	// are all acknowledged or dropped.
 	Prune(ctx context.Context, before time.Time) (n int, err error)

@@ -38,8 +38,9 @@ const applyRetries = 3
 // without a precondition, the read of the existing object, the
 // authorizer's decision on the request's own action, the preconditions
 // against what was read, Resolve with Existing, the status the API
-// fills, and one Transact for the object, its journal row, and a Key's
-// hash or a Provider's sealed credential.
+// fills, and one Transact that reads the named Budgets and Providers again
+// and writes the object, its journal row, and a Key's hash or a Provider's
+// sealed credential.
 func (c *call) apply(ctx context.Context, k kind, name string) *Error {
 	if name == "" {
 		return refuse(CodeNotFound, "the path names no "+k.name)
@@ -146,6 +147,9 @@ func (c *call) applyOnce(ctx context.Context, k kind, name string, in v1.Object,
 		return 0, nil, 0, err
 	}
 	terr := c.h.o.Store.Transact(ctx, func(tx store.Store) error {
+		if err := refs.recheck(ctx, tx, obj); err != nil {
+			return err
+		}
 		if existing == nil && k.name == v1.KindKey && decision.Limits.MaxKeys > 0 {
 			if err := c.checkMaxKeys(ctx, tx, owner, decision.Limits.MaxKeys); err != nil {
 				return err
@@ -179,7 +183,9 @@ func (c *call) applyOnce(ctx context.Context, k kind, name string, in v1.Object,
 }
 
 // checkMaxKeys is the max_keys ceiling of spec 006 at key.create, inside
-// the write's transaction: the subject's live Keys against the cap.
+// the write's transaction and under the lock recheck took: the subject's
+// live Keys against the cap, which no other create changes until the write
+// commits.
 func (c *call) checkMaxKeys(ctx context.Context, tx store.Store, owner string, maxKeys int) error {
 	keys, _, err := tx.Objects().List(ctx, v1.KindKey, store.Filter{Owner: owner}, store.Page{})
 	if err != nil {

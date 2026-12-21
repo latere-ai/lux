@@ -95,6 +95,13 @@ type Objects interface {
 	// the stored state and times as they were, in the same write. A row
 	// that is not live is ErrNotFound.
 	PutStatus(ctx context.Context, kind, id string, observed any) error
+	// LockReferences lets one Transact at a time, across replicas, past
+	// it until that Transact ends. A write that names another object, or
+	// that is counted against a cap, and the delete of what may be named
+	// each take it before they check, so neither check passes on what the
+	// other is about to change. It waits for no read, and outside a
+	// Transact, where it would hold nothing, it is an error.
+	LockReferences(ctx context.Context) error
 	// Prune removes deleted rows whose deletion is at or before before
 	// and whose journal rows are all acknowledged or dropped.
 	Prune(ctx context.Context, before time.Time) (n int, err error)

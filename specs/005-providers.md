@@ -528,8 +528,9 @@ under the cap above.
 | `status.discovered` | the `discovery` lease holder | at every successful list: `count`, `at`, and the refused-name `warnings` |
 
 Deleting a Provider that a declared Model still targets is refused with
-`provider_in_use`, 409 ([[011-api]]), so a Model never points at
-nothing; the operator edits the Model's targets first. A delete removes
+`provider_in_use`, 409 ([[011-api]]), and a Model whose Provider is
+deleted while it is applied is refused with `not_found`, so a Model
+never points at nothing; the operator edits the Model's targets first. A delete removes
 the Provider's discovered Models in the same transaction, revokes its
 client, and drops its credential ciphertext; a request in flight toward
 it finishes or fails on its own timeout.

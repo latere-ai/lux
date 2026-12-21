@@ -279,6 +279,15 @@ func (o objects) PutStatus(ctx context.Context, kind, id string, observed any) e
 	})
 }
 
+// LockReferences implements store.Objects: a Transact holds the write lock
+// of the whole store already.
+func (o objects) LockReferences(ctx context.Context) error {
+	if !o.s.inTx {
+		return store.ErrNoTransact
+	}
+	return ctx.Err()
+}
+
 // Prune implements store.Objects.
 func (o objects) Prune(ctx context.Context, before time.Time) (int, error) {
 	n := 0

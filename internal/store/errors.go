@@ -32,6 +32,8 @@ var (
 	ErrInvalidCursor = errors.New("store: invalid cursor")
 	// ErrNested is a Transact inside a Transact.
 	ErrNested = errors.New("store: nested transaction")
+	// ErrNoTransact is LockReferences outside a Transact.
+	ErrNoTransact = errors.New("store: LockReferences outside a transaction")
 )
 
 // Errors lists the errors the interface names, in the order above, so a

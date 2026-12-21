@@ -38,6 +38,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"TestStatusHalvesAreSeparate", statusHalvesAreSeparate},
 		{"TestTransactIsAtomic", transactIsAtomic},
 		{"TestTransactRefusesNesting", transactRefusesNesting},
+		{"TestLockReferences", lockReferences},
 		{"TestListOrderAndCursor", listOrderAndCursor},
 		{"TestFilterByProvider", filterByProvider},
 		{"TestFilterByBudget", filterByBudget},
@@ -468,6 +469,46 @@ func transactRefusesNesting(t *testing.T, s store.Store) {
 	})
 	wantErr(t, inner, store.ErrNested, "the nested Transact")
 	wantErr(t, err, store.ErrNested, "the outer Transact carries it")
+}
+
+// lockReferences: of two Transacts that lock, count an owner's Keys, and
+// create one while there is none, the second counts the first's Key, even
+// when it began before the first committed. Outside a Transact the lock is
+// ErrNoTransact.
+func lockReferences(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	wantErr(t, s.Objects().LockReferences(ctx), store.ErrNoTransact, "LockReferences outside a Transact")
+	createFirst := func(name string, counted func()) error {
+		return s.Transact(ctx, func(tx store.Store) error {
+			if err := tx.Objects().LockReferences(ctx); err != nil {
+				return err
+			}
+			keys, _, err := tx.Objects().List(ctx, v1.KindKey, store.Filter{Owner: subject}, store.Page{})
+			if err != nil {
+				return err
+			}
+			counted()
+			if len(keys) > 0 {
+				return nil
+			}
+			_, err = tx.Objects().Put(ctx, key(name), 0)
+			return err
+		})
+	}
+	second, passed := make(chan error, 1), make(chan struct{})
+	noErr(t, createFirst("first", func() {
+		go func() { second <- createFirst("second", func() { close(passed) }) }()
+		// The second has the time to count, which the lock forbids.
+		select {
+		case <-passed:
+			t.Error("the second Transact passed the lock the first holds")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}), "the first Transact")
+	noErr(t, <-second, "the second Transact")
+	keys, _, err := s.Objects().List(ctx, v1.KindKey, store.Filter{}, store.Page{})
+	noErr(t, err, "List")
+	sameNames(t, keys, "first")
 }
 
 func listOrderAndCursor(t *testing.T, s store.Store) {

@@ -61,6 +61,7 @@ func TestStoreOperationsAreCounted(t *testing.T) {
 		}},
 		{"Objects.PutStatus", store.ResultError, func() error { return s.Objects().PutStatus(ctx, v1.KindProvider, p.Status.ID, 1) }},
 		{"Objects.Delete", store.ResultOK, func() error { return s.Objects().Delete(ctx, v1.KindProvider, p.Status.ID) }},
+		{"Objects.LockReferences", store.ResultError, func() error { return s.Objects().LockReferences(ctx) }},
 		{"Objects.Prune", store.ResultOK, func() error { _, err := s.Objects().Prune(ctx, time.Now()); return err }},
 		{"Keys.Put", store.ResultError, func() error { return s.Keys().Put(ctx, "key_1", "short") }},
 		{"Keys.Put", store.ResultOK, func() error { return s.Keys().Put(ctx, "key_1", hash) }},

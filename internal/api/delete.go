@@ -15,10 +15,10 @@ import (
 )
 
 // delete is DELETE /v1/{kind}s/{id-or-name}: load, authorize the kind's
-// delete on what was loaded, hold If-Match, refuse a Budget a Key names
-// and a Provider a declared Model targets, then one transaction for the
-// row, a Key's hash, a Provider's discovered Models and credential, and
-// the journal row; 204 with no body.
+// delete on what was loaded, hold If-Match, then one transaction that
+// refuses a Budget a Key names and a Provider a declared Model targets, and
+// removes the row, a Key's hash, a Provider's discovered Models and
+// credential, and writes the journal row; 204 with no body.
 func (c *call) delete(ctx context.Context, k kind, ref string) *Error {
 	if err := c.authenticate(); err != nil {
 		return err
@@ -41,10 +41,10 @@ func (c *call) delete(ctx context.Context, k kind, ref string) *Error {
 	if err := pre.check(true, version); err != nil {
 		return err
 	}
-	if err := c.checkInUse(ctx, obj); err != nil {
-		return err
-	}
 	terr := c.h.o.Store.Transact(ctx, func(tx store.Store) error {
+		if err := checkInUse(ctx, tx, obj); err != nil {
+			return err
+		}
 		if err := c.deleteDependents(ctx, tx, obj); err != nil {
 			return err
 		}
@@ -65,22 +65,30 @@ func (c *call) delete(ctx context.Context, k kind, ref string) *Error {
 }
 
 // checkInUse is budget_in_use while a Key names the Budget and
-// provider_in_use while a declared Model targets the Provider.
-func (c *call) checkInUse(ctx context.Context, obj v1.Object) *Error {
-	objects := c.h.o.Store.Objects()
+// provider_in_use while a declared Model targets the Provider. It runs in
+// the delete's transaction under the lock the write of a Key or a Model
+// takes, so no reference is written between the check and the delete.
+func checkInUse(ctx context.Context, tx store.Store, obj v1.Object) error {
+	objects := tx.Objects()
 	switch x := obj.(type) {
 	case *v1.Budget:
+		if err := objects.LockReferences(ctx); err != nil {
+			return err
+		}
 		keys, _, err := objects.List(ctx, v1.KindKey, store.Filter{Budget: x.Status.ID}, store.Page{})
 		if err != nil {
-			return mapError(err)
+			return err
 		}
 		if n := len(keys); n > 0 {
 			return refuse(CodeBudgetInUse, strconv.Itoa(n)+" live Key(s) draw from Budget "+x.Status.ID+"; move or delete them first")
 		}
 	case *v1.Provider:
+		if err := objects.LockReferences(ctx); err != nil {
+			return err
+		}
 		models, _, err := objects.List(ctx, v1.KindModel, store.Filter{Provider: x.Status.ID, Source: string(v1.SourceDeclared)}, store.Page{})
 		if err != nil {
-			return mapError(err)
+			return err
 		}
 		if len(models) > 0 {
 			return refuse(CodeProviderInUse, strconv.Itoa(len(models))+" declared Model(s) target Provider "+x.Status.ID+"; edit their targets first")

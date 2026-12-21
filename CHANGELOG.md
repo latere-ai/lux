@@ -30,6 +30,13 @@ refused before it is pushed.
   replica that publishes Provider health, every finished request wrote
   `status.health` to the store while the next ones waited, so a database that
   did not answer stopped the doors there. A request now writes nothing.
+- **A Key keeps the Budget it was created on.** A Budget deleted at the moment
+  a Key that draws on it was created left the Key without that limit, and the
+  same for a Provider and a Model. One of the two is now refused: the Key or
+  Model with `not_found`, or the delete with `budget_in_use` or
+  `provider_in_use`.
+- **`max_keys` holds for Keys created at the same moment.** Creates that ran
+  together each counted the Keys before the others were written.
 
 ## v0.25.1 - 2026-12-12
 
