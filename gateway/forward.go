@@ -32,8 +32,6 @@ var hopByHop = map[string]bool{
 // the provider sees only its own.
 var callerCredentials = []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Proxy-Authorization", "Cookie"}
 
-// removeHopByHop deletes the hop-by-hop set and the headers Connection
-// names.
 // connectionNamed is the set of header names a Connection header lists,
 // canonicalized, which are hop-by-hop for that one hop whatever their
 // name. The same reading serves both directions.
@@ -49,6 +47,8 @@ func connectionNamed(h http.Header) map[string]bool {
 	return named
 }
 
+// removeHopByHop deletes the hop-by-hop set and the headers Connection
+// names.
 func removeHopByHop(h http.Header) {
 	for name := range connectionNamed(h) {
 		h.Del(name)

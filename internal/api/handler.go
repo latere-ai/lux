@@ -41,7 +41,6 @@ type ClientRevoker interface {
 	Revoke(providerID string)
 }
 
-// Options is what New builds the surface from.
 // RecordLister pages the records of one source for GET /v1/requests,
 // shaped as store.Usage().Records is; the request log archive's reader
 // satisfies it.
@@ -49,6 +48,7 @@ type RecordLister interface {
 	List(ctx context.Context, q metering.RecordQuery, p store.Page) ([]metering.Record, string, error)
 }
 
+// Options is what New builds the surface from.
 type Options struct {
 	// Store holds desired state; in the file mode it is the read-only
 	// store over the directory. Required.

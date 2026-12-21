@@ -219,7 +219,6 @@ func Run(ctx context.Context, o Options) error {
 	}
 }
 
-// newAgent checks the options and builds the clients.
 // discover reads where the gateway's control plane sits under Gateway
 // (spec 040), so the session and carrier routes reach an installation
 // whose base path stands in the place of /v1. It runs at the start of
@@ -245,6 +244,7 @@ func (a *agent) control(elem ...string) string {
 	return a.gateway.JoinPath(elem...).String()
 }
 
+// newAgent checks the options and builds the clients.
 func newAgent(o Options) (*agent, error) {
 	switch {
 	case o.Gateway == "":

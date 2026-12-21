@@ -556,8 +556,6 @@ func (r *run) migrations(context.Context) Line {
 	}
 }
 
-// manifestDir (spec 010): in the file mode the directory is readable,
-// every file resolves, and the line counts what was read per kind.
 // bootstrapName is the bootstrap row's name in Names.
 const bootstrapName = "bootstrap"
 
@@ -584,6 +582,8 @@ func (r *run) bootstrap(ctx context.Context) Line {
 	return Line{OK, bootstrapName, res.Summary()}
 }
 
+// manifestDir (spec 010): in the file mode the directory is readable,
+// every file resolves, and the line counts what was read per kind.
 func (r *run) manifestDir(context.Context) Line {
 	const name = "manifest dir"
 	switch {
