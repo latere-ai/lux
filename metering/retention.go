@@ -119,6 +119,11 @@ func ParseRetentionRules(raw string) (RetentionRules, error) {
 		if len(slices.Compact(slices.Sorted(slices.Values(r.Drop)))) != len(r.Drop) {
 			return nil, errors.New(at + ": drop names a dimension twice")
 		}
+		// Labels are the Key's. Without the Key, the rows of several Keys
+		// become one row, which can hold the labels of one of them only.
+		if slices.Contains(r.Drop, DropKey) && !slices.Contains(r.Drop, DropLabels) {
+			return nil, errors.New(at + ": drop names key without labels; the labels are the Key's, so drop both")
+		}
 	}
 	return rules, nil
 }

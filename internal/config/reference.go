@@ -256,7 +256,7 @@ var referenceGroups = []referenceGroup{
 		},
 		{
 			name:     "LUX_USAGE_RETENTION",
-			meaning:  "A JSON list of retention rules, the first whose `match` a usage row's Key labels hold applying to it: `hourly` rows are folded into one row per month after that long (at least `24h`, or `forever`), `monthly` rows are deleted that long after their month ends (at least `720h`, or `forever`), and `drop` names the dimensions a monthly row does not keep (`owner`, `key`, `labels`). Unset keeps every hourly row.",
+			meaning:  "A JSON list of retention rules, the first whose `match` a usage row's Key labels hold applying to it: `hourly` rows are folded into one row per month after that long (at least `24h`, or `forever`), `monthly` rows are deleted that long after their month ends (at least `720h`, or `forever`), and `drop` names the dimensions a monthly row does not keep (`owner`, `key`, `labels`); `key` is dropped only together with `labels`, which are the Key's. Unset keeps every hourly row.",
 			def:      "unset",
 			required: "No",
 		},

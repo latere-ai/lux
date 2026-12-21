@@ -12,8 +12,8 @@ import (
 
 // TestParseRetentionRules is LUX_USAGE_RETENTION's grammar: a JSON list
 // of rules, the periods a duration or forever with their floors, drop
-// among owner, key, and labels once each, no unknown member, and
-// nothing set is no rule.
+// among owner, key, and labels once each, key only together with labels,
+// no unknown member, and nothing set is no rule.
 func TestParseRetentionRules(t *testing.T) {
 	rules, err := ParseRetentionRules(`[{"match": {"context": "personal"}, "hourly": "2160h", "monthly": "forever", "drop": ["owner", "labels"]}, {"hourly": "forever"}]`)
 	if err != nil || len(rules) != 2 {
@@ -21,6 +21,9 @@ func TestParseRetentionRules(t *testing.T) {
 	}
 	if rules[0].Hourly != Retention(2160*time.Hour) || rules[0].Monthly != Forever || rules[1].Hourly != Forever || rules[1].Monthly != Forever {
 		t.Fatalf("periods = %+v", rules)
+	}
+	if both, err := ParseRetentionRules(`[{"drop": ["labels", "key"]}]`); err != nil || len(both) != 1 {
+		t.Fatalf("key dropped with labels = %+v, %v", both, err)
 	}
 	if none, err := ParseRetentionRules("  "); err != nil || none != nil {
 		t.Fatalf("an empty value = %v, %v", none, err)
@@ -32,6 +35,8 @@ func TestParseRetentionRules(t *testing.T) {
 		`[{"hourly": "24h"}, {"monthly": "240h"}]`: "rule 1: monthly is at least 720h",
 		`[{"drop": ["model"]}]`:                    `drop "model" is not owner, key, or labels`,
 		`[{"drop": ["owner", "owner"]}]`:           "drop names a dimension twice",
+		`[{}, {"drop": ["key"]}]`:                  "rule 1: drop names key without labels",
+		`[{"drop": ["owner", "key"]}]`:             "rule 0: drop names key without labels",
 		`[{"hourly": "soon"}]`:                     "neither a positive duration nor forever",
 		`[{"hourly": 24}]`:                         "a retention is a duration",
 	} {

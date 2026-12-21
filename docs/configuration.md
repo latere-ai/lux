@@ -76,7 +76,7 @@ namespace, in `credential.valueFrom.env` or `Key.spec.valueFrom.env`.
 | `LUX_MAX_MANIFEST_BYTES` | The largest manifest or JSON body accepted on the control plane (1Ki to 16Mi). | `64Ki` | No |
 | `LUX_MAX_BODY_BYTES` | The largest data-plane request body, and the cap on an upstream body read whole (4Ki to 1Gi). | `64Mi` | No |
 | `LUX_METERING_FLUSH` | How often a replica writes its spend deltas and usage aggregates to the store (100ms to 1m). | `1s` | No |
-| `LUX_USAGE_RETENTION` | A JSON list of retention rules, the first whose `match` a usage row's Key labels hold applying to it: `hourly` rows are folded into one row per month after that long (at least `24h`, or `forever`), `monthly` rows are deleted that long after their month ends (at least `720h`, or `forever`), and `drop` names the dimensions a monthly row does not keep (`owner`, `key`, `labels`). Unset keeps every hourly row. | `unset` | No |
+| `LUX_USAGE_RETENTION` | A JSON list of retention rules, the first whose `match` a usage row's Key labels hold applying to it: `hourly` rows are folded into one row per month after that long (at least `24h`, or `forever`), `monthly` rows are deleted that long after their month ends (at least `720h`, or `forever`), and `drop` names the dimensions a monthly row does not keep (`owner`, `key`, `labels`); `key` is dropped only together with `labels`, which are the Key's. Unset keeps every hourly row. | `unset` | No |
 
 ## Providers and upstream
 

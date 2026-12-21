@@ -6,6 +6,14 @@ refused before it is pushed.
 
 ## Unreleased
 
+### Changed
+
+- **A usage rule that drops `key` must drop `labels` too.** Labels belong to the
+  Key, so a monthly row without its Key kept the labels of one Key for the usage
+  of several. `luxd` does not start with such a rule in `LUX_USAGE_RETENTION`.
+  Before the upgrade, change `"drop": ["key"]` to `"drop": ["key", "labels"]`,
+  or drop neither. Months already folded under the old rule stay as they are.
+
 ### Fixed
 
 - **A manifest is held to 65536 values.** A YAML or JSON manifest that expands
