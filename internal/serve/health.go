@@ -279,7 +279,7 @@ func (h *Health) Tick(ctx context.Context) {
 			h.resetToUnknown(ctx, p)
 		}
 	}
-	h.fillModels(ctx)
+	h.updateModels(ctx)
 }
 
 // Probe calls the Provider's models route, first page only, within the
@@ -629,11 +629,11 @@ func (h *Health) stateOf(ref string) v1.HealthState {
 	return v1.HealthUnknown
 }
 
-// fillModels writes the status of every Model that has none yet, a
-// Model declared or discovered since the last tick, so a door's model
-// list carries it before any Provider changes state. The caller holds
-// work.
-func (h *Health) fillModels(ctx context.Context) {
+// updateModels writes the status of every Model whose targets say
+// otherwise: one declared or discovered since the last tick, so a door's
+// model list carries it before any Provider changes state, and one whose
+// targets were edited. The caller holds work.
+func (h *Health) updateModels(ctx context.Context) {
 	models, _, err := h.o.Store.Objects().List(ctx, v1.KindModel, store.Filter{}, store.Page{})
 	if err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: reading the Models", "err", err)
@@ -641,10 +641,14 @@ func (h *Health) fillModels(ctx context.Context) {
 	}
 	for _, o := range models {
 		m, ok := o.(*v1.Model)
-		if !ok || m.Status.Available != nil {
+		if !ok {
 			continue
 		}
-		if err := h.o.Store.Objects().PutStatus(ctx, v1.KindModel, m.Status.ID, observedModel(m, h.stateOf)); err != nil && !errors.Is(err, store.ErrNotFound) {
+		next := observedModel(m, h.stateOf)
+		if m.Status.Available != nil && *m.Status.Available == *next.Available && slices.Equal(m.Status.Targets, next.Targets) {
+			continue
+		}
+		if err := h.o.Store.Objects().PutStatus(ctx, v1.KindModel, m.Status.ID, next); err != nil && !errors.Is(err, store.ErrNotFound) {
 			h.o.Logger.ErrorContext(ctx, "health: writing the status of a Model", "model", m.Status.ID, "err", err)
 		}
 	}

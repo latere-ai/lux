@@ -577,6 +577,51 @@ func TestRequestsDoNotWaitForTheHealthStatus(t *testing.T) {
 	waitUntil(t, "the state the requests moved", func() bool { return state() == v1.HealthUnreachable })
 }
 
+// TestModelStatusFollowsItsTargets: a Model whose targets are edited gets
+// the availability of the Provider it names now at the next tick, with no
+// change of any Provider's state, and a Model that did not move is not
+// written again.
+func TestModelStatusFollowsItsTargets(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	up, down := &stub{}, &stub{}
+	up.set(http.StatusOK, openaiList("m"))
+	down.set(http.StatusInternalServerError, "no")
+	h.provider(t, "dead", v1.DialectOpenAI, serveStub(t, down), nil)
+	h.provider(t, "alive", v1.DialectOpenAI, serveStub(t, up), nil)
+	id := h.declare(t, "gpt", "dead", "m").Status.ID
+	job := h.health("a")
+	job.acquire(ctx)
+	for range 4 {
+		job.Tick(ctx)
+	}
+	read := func() (*v1.Model, int64) {
+		obj, version, err := h.st.Objects().Get(ctx, v1.KindModel, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return obj.(*v1.Model), version
+	}
+	m, version := read()
+	if *m.Status.Available || m.Status.Targets[0].Health != v1.HealthUnreachable {
+		t.Fatalf("before the edit: %+v", m.Status)
+	}
+	m.Spec.Targets[0].Provider = "alive"
+	if _, err := h.st.Objects().Put(ctx, m, version); err != nil {
+		t.Fatal(err)
+	}
+	job.Tick(ctx)
+	if m, _ = read(); !*m.Status.Available || m.Status.Targets[0] != (v1.TargetStatus{Provider: "alive", Model: "m", Health: v1.HealthHealthy}) {
+		t.Fatalf("after the edit: available %v, targets %+v", *m.Status.Available, m.Status.Targets)
+	}
+	st := &stuckStore{Store: h.st}
+	job.o.Store = st
+	job.Tick(ctx)
+	if n := st.writes.Load(); n != 2 {
+		t.Errorf("a tick that moved nothing wrote %d statuses, want the two probes'", n)
+	}
+}
+
 // TestMachineAndWorse hold the state machine and the order to the
 // diagram directly.
 func TestMachineAndWorse(t *testing.T) {

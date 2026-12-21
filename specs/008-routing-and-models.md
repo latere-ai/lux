@@ -313,8 +313,8 @@ therefore carries `modelVersion` as the provider sent it.
 
 The writer is [[005-providers]]'s `serve.Health`: on every change of a
 Provider's state it rewrites the status of every Model with a target on
-that Provider, and on every tick it fills the status of a Model that
-has none yet; discovery writes a new Model's status in the list's
+that Provider, and on every tick it writes the status of a Model that
+has none yet or whose targets were edited; discovery writes a new Model's status in the list's
 transaction. This spec adds no writer of its own, and
 `TestModelStatusFollowsHealth` reads the result back through
 `serve.Catalog`. A Model applied through the API therefore has no

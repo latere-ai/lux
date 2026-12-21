@@ -425,9 +425,9 @@ What the signal means:
   entry into `Healthy` from another state, the first probe of a new
   Provider included, as that spec's table reads, with
   `wasUnreachableFor` set when the state left was `Unreachable`. The
-  holder also fills the status of a Model that has none yet on every
-  tick, so a Model declared through the API is available before any
-  Provider changes state.
+  holder also writes, on every tick, the status of a Model that has
+  none yet or whose targets were edited, so a Model applied through the
+  API carries its Providers' state before any of them changes it.
 - `health.mode: none` never makes a target unavailable, which is what
   an upstream with no model list and no error convention needs.
 

@@ -35,6 +35,9 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A Model pointed at another Provider is available as that Provider is.** It
+  kept the availability of the Provider it named before until one of its new
+  Providers changed state.
 - **`GET /v1/requests` answers every request of its range, once.** With the
   archive on, requests around the top of an hour could be missing from a range
   that began or ended there, and requests whose write was tried again could be
