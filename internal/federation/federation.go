@@ -10,7 +10,6 @@ package federation
 import (
 	"bytes"
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"latere.ai/x/lux/internal/foreignjson"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
@@ -211,14 +211,6 @@ func (e *Exchanger) exchange(ctx context.Context, p *v1.Provider, f *v1.Federati
 	return token, nil
 }
 
-// foreignJSON reads JSON this process does not produce. Repeated names,
-// invalid UTF-8 and any letter case in a member name are accepted.
-var foreignJSON = json.JoinOptions(
-	jsontext.AllowDuplicateNames(true),
-	jsontext.AllowInvalidUTF8(true),
-	json.MatchCaseInsensitiveNames(true),
-)
-
 // providerJSON writes a request to a service this repository does not
 // own: members in a fixed order, and nil slices and maps as null, so two
 // equal requests are the same bytes.
@@ -275,7 +267,7 @@ func (e *Exchanger) post(ctx context.Context, p *v1.Provider, f *v1.Federation) 
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
 	}
-	if err := json.Unmarshal(answer, &got, foreignJSON); err != nil {
+	if err := json.Unmarshal(answer, &got, foreignjson.Options); err != nil {
 		return nil, 0, fmt.Errorf("the token exchange answered 200 with a body that is not a token response: %w", err)
 	}
 	if got.AccessToken == "" || got.ExpiresIn <= 0 {
@@ -299,7 +291,7 @@ func upstreamMessage(body []byte) string {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(body, &shape, foreignJSON) == nil && shape.Error.Message != "" {
+	if json.Unmarshal(body, &shape, foreignjson.Options) == nil && shape.Error.Message != "" {
 		if shape.Error.Type != "" {
 			return shape.Error.Type + ": " + shape.Error.Message
 		}

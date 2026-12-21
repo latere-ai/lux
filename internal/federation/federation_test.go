@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"latere.ai/x/lux/internal/foreignjson"
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
@@ -360,7 +361,7 @@ func TestExchangeJSON(t *testing.T) {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
 	}
-	if err := json.Unmarshal([]byte(`{"Access_Token":"x","access_token":"t","expires_in":60}`), &got, foreignJSON); err != nil || got.AccessToken != "t" || got.ExpiresIn != 60 {
+	if err := json.Unmarshal([]byte(`{"Access_Token":"x","access_token":"t","expires_in":60}`), &got, foreignjson.Options); err != nil || got.AccessToken != "t" || got.ExpiresIn != 60 {
 		t.Fatalf("answer = %+v, %v", got, err)
 	}
 	if msg := upstreamMessage([]byte(`{"Error":{"Type":"t","Message":"m"}}`)); msg != "t: m" {

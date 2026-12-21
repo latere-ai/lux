@@ -25,6 +25,7 @@ import (
 	"latere.ai/x/pkg/otel"
 
 	"latere.ai/x/lux/internal/config"
+	"latere.ai/x/lux/internal/foreignjson"
 )
 
 // SourceOf is the identity source the configuration names, and what it
@@ -174,10 +175,10 @@ func (k *Kubernetes) post(ctx context.Context, path string, body any, out any, o
 		var status struct {
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(answer, &status, foreignJSON)
+		_ = json.Unmarshal(answer, &status, foreignjson.Options)
 		return fmt.Errorf("the API server answered %d: %s", resp.StatusCode, status.Message)
 	}
-	return json.Unmarshal(answer, out, foreignJSON)
+	return json.Unmarshal(answer, out, foreignjson.Options)
 }
 
 // tokenEndpoint is the TokenRequest route of the pod's own service
