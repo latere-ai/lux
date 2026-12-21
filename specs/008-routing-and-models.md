@@ -135,7 +135,7 @@ used at all: `onError` walks it, `never` fails on the first attempt.
 | Failure | Retryable | Reason |
 |---|---|---|
 | connection refused, reset, DNS failure, TLS handshake failure | yes | nothing of the request was served |
-| a timeout before response headers | yes | as above |
+| a timeout before response headers | yes | the caller has seen nothing, but the first Provider may have run the request and may bill it; the record counts the usage of the attempt that answered alone |
 | upstream `408`, `429`, or any `5xx`, Anthropic's `529` among them | yes | the upstream declined this attempt, not the request |
 | upstream `3xx` | no | a redirect is not followed ([[005-providers]]) and another target would answer the same |
 | any other upstream `4xx` | no | the request is wrong, or the Provider's credential or upstream name is; every target of this Provider would say so, and another Provider's answer would not make this one right |
