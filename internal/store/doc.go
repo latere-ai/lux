@@ -6,8 +6,8 @@
 // own (Sealed, Event, Tunnel, and the observed halves of status), the
 // errors the interface names, the opaque cursor, and Instrument, which
 // counts every operation. The implementations live beneath it: memory,
-// the file mode over memory, and Postgres. The package imports manifest/v1 for the kinds, latere.ai/x/pkg/metrics
-// for the counter, and the standard library, and nothing of the
-// implementations, so a consumer that takes the interface pulls in no
-// driver.
+// the file mode over memory, and Postgres. The package imports
+// manifest/v1 for the kinds, latere.ai/x/pkg/metrics for the counter, and
+// the standard library, and nothing of the implementations, so a consumer
+// that takes the interface pulls in no driver.
 package store

@@ -297,8 +297,8 @@ func relist(e store.Event) bool {
 // discovered Models: new names are resolved and created, names the list
 // no longer carries are deleted, and a declared Model of a name is never
 // touched. A failed or empty list changes no object and is written to
-// status.health.lastError, where it stays until a list succeeds; one that ctx ended says nothing of the Provider
-// and is not.
+// status.health.lastError, where it stays until a list succeeds; one that
+// ctx ended says nothing of the Provider and is not written.
 func (d *Discovery) List(ctx context.Context, p *v1.Provider) {
 	listing, cancel := context.WithTimeout(ctx, timeoutOf(p))
 	defer cancel()

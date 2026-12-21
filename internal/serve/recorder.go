@@ -97,11 +97,12 @@ type RecordSink interface {
 // metering.Record of every request, the gateway's record with the cost
 // the Model's pricing gives its tokens, priced false on a count and an
 // opaque route and for a Model with no pricing. Each record goes into
-// the archive, or the store's per-Key ring without one, at once and into this replica's hourly
-// aggregate deltas, which Flush upserts through Store.Usage() on
-// LUX_METERING_FLUSH. The Recorder adds to none of the Key's or the
-// Budget's counters: those are the Limiter's, fed at admission and at
-// the settle, or every admitted request would count twice.
+// the archive, or the store's per-Key ring without one, at once and into
+// this replica's hourly aggregate deltas, which Flush upserts through
+// Store.Usage() on LUX_METERING_FLUSH. The Recorder adds to none of the
+// Key's or the Budget's counters: those are the Limiter's, fed at
+// admission and at the settle, or every admitted request would count
+// twice.
 type Recorder struct {
 	o      RecorderOptions
 	tokens *metrics.Counter

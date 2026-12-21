@@ -16,10 +16,10 @@ import (
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
-// The per-address bucket of spec 011, keyed by the client address the rule
-// of pkg/clientip gives, which runs here before the door handler of spec 004 and before the /v1
-// handler, so both planes agree on who the caller is and how many bad
-// credentials one address may present.
+// The per-address bucket of spec 011, keyed by the client address the
+// rule of pkg/clientip gives, which runs here before the door handler of
+// spec 004 and before the /v1 handler, so both planes agree on who the
+// caller is and how many bad credentials one address may present.
 
 // AddressLimiterOptions is what LimitUnauthenticated runs under.
 type AddressLimiterOptions struct {

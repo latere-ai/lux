@@ -101,13 +101,14 @@ type position struct {
 // of the range a delimited listing per root names the days present, for
 // each present day one names the hours present, and each present hour's
 // objects are read in ascending key order across the roots, which is by
-// replica and then the start of each object's first request, decoded a line at a time with the
-// filters applied. A page with a positive Limit ends when it holds Limit
-// records, or once it has made PageReads bucket calls and passed the
-// position it resumed from, so a page may hold fewer records than Limit,
-// or none, while a cursor remains. The cursor is the range, the hour, the
-// object key, and the line to resume from; one from another query is
-// store.ErrInvalidCursor. A Limit of 0 or less is every record.
+// replica and then the start of each object's first request, decoded a
+// line at a time with the filters applied. A page with a positive Limit
+// ends when it holds Limit records, or once it has made PageReads bucket
+// calls and passed the position it resumed from, so a page may hold fewer
+// records than Limit, or none, while a cursor remains. The cursor is the
+// range, the hour, the object key, and the line to resume from; one from
+// another query is store.ErrInvalidCursor. A Limit of 0 or less is every
+// record.
 func (r *Reader) List(ctx context.Context, q metering.RecordQuery, p store.Page) ([]metering.Record, string, error) {
 	if q.From.IsZero() || q.To.IsZero() || !q.To.After(q.From) {
 		return nil, "", errors.New("reqlog: the query needs a range with to after from")

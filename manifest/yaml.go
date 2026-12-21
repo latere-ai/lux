@@ -15,8 +15,9 @@ import (
 
 // parseYAML parses one YAML document into a generic tree of
 // map[string]any, []any, string, jsontext.Value (a number, as written),
-// bool, and nil, resolving anchors, aliases, and merge keys itself so the expansion is counted
-// against MaxScalarBytes and MaxNodes as it happens rather than after it has happened.
+// bool, and nil, resolving anchors, aliases, and merge keys itself so the
+// expansion is counted against MaxScalarBytes and MaxNodes as it happens
+// rather than after it has happened.
 func parseYAML(body []byte) (map[string]any, error) {
 	file, err := parser.ParseBytes(body, 0)
 	if err != nil {

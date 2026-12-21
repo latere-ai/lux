@@ -509,8 +509,8 @@ func (h *Health) machineFor(id string) *machine {
 // written after every probe and otherwise only when the state differs from
 // the published one, in which case it also refreshes the Models and raises
 // the event. Unless a probe has an error of its own to report, the failure
-// of the last model list stays in lastError. It reports whether the published state changed. The caller
-// holds work.
+// of the last model list stays in lastError. It reports whether the
+// published state changed. The caller holds work.
 func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, probed bool) (changed bool) {
 	id := p.Status.ID
 	h.mu.Lock()

@@ -129,10 +129,10 @@ func (c *Counters) Pending(key string) int64 {
 // returns it as part of known, so a concurrent Total never sees a key's
 // own spend regress across a flush. A key whose Add fails keeps its
 // delta for the next flush, and the error names it; the other keys still
-// flush. A store that added a delta and could not say so is such a failure
-// too: that delta is then added twice, and the total reads too high by it
-// until the window resets. The keys Known answered for that have no delta are read back in one
-// Read. Rows of windows that reset
+// flush. A store that added a delta and could not say so is such a
+// failure too: that delta is then added twice, and the total reads too
+// high by it until the window resets. The keys Known answered for that
+// have no delta are read back in one Read. Rows of windows that reset
 // before the previous flush and hold no delta are dropped, so a replica
 // that lives through many windows does not keep every one.
 func (c *Counters) Flush(ctx context.Context) error {

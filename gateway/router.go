@@ -128,12 +128,13 @@ type candidate struct {
 // per request. A target is a candidate unless its Provider is gone from
 // the catalog, is Unreachable on this replica and recovers without
 // traffic, or has a circuit that does not admit work, read with the
-// side-effect-free Admits so ordering takes no probe slot. Candidates are grouped by priority ascending;
-// inside a group the targets with weight above 0 come first in weighted
-// random order, one drawn with probability proportional to its weight
-// and removed until none is left, and the targets with weight 0 come
-// last in manifest order. Empty is provider_unavailable at the door; an
-// error is the catalog's own failure.
+// side-effect-free Admits so ordering takes no probe slot. Candidates are
+// grouped by priority ascending; inside a group the targets with weight
+// above 0 come first in weighted random order, one drawn with probability
+// proportional to its weight and removed until none is left, and the
+// targets with weight 0 come last in manifest order. Empty is
+// provider_unavailable at the door; an error is the catalog's own
+// failure.
 func (r *TargetRouter) Targets(ctx context.Context, m *v1.Model) ([]Target, error) {
 	var cands []candidate
 	for i, t := range m.Spec.Targets {
