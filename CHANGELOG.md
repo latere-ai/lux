@@ -35,6 +35,9 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A `passthrough` Key stays under the Provider's `baseURL`.** A path with a
+  `.` or `..` segment is `not_found`. An escaped slash in a passthrough path
+  now reaches the provider as the caller wrote it instead of as a separator.
 - **`max_keys` holds for Keys created at the same moment.** Creates that ran
   together each counted the Keys before the others were written.
 

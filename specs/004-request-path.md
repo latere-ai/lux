@@ -88,8 +88,9 @@ what the gateway does with each path. Three route classes:
 | `/lux` | `GET /v1/models`, `GET /v1/models/{model}` | served by the gateway | path |
 
 A path under a door that is not under the dialect's version prefix,
-and a method the table does not list for a translated or model route,
-are `not_found`, 404, in the door's envelope; a path outside the four
+an opaque path with a `.` or `..` segment, and a method the table does
+not list for a translated or model route, are `not_found`, 404, in the
+door's envelope; a path outside the four
 doors is `door_not_found`, 404, whose sentence names them, and having no
 dialect it is answered in the `/lux` door's shape. The record of a
 model list or read carries the route class `served`, the fourth value beside the three above, because
@@ -329,7 +330,8 @@ The outbound request toward the target's `baseURL`:
   on translation the target dialect's route for the same operation
   (`/v1/messages` becomes `/chat/completions` under an `openai` base
   URL). A `gemini` model route has the upstream model name substituted
-  into the path.
+  into the path. An opaque path keeps the caller's escaping, so `%2F`
+  stays inside its segment.
 - Every request header that begins with `Lux-` is removed before
   forwarding, `Lux-Labels` and `Lux-Provider` among them: they are the
   gateway's and mean nothing to a provider ([[007-keys-and-limits]]).

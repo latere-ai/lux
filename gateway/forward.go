@@ -694,7 +694,9 @@ func (c *call) forwardOpaque(parent context.Context, p *v1.Provider) *failure {
 	defer cancel()
 	u := *base
 	u.Path = strings.TrimSuffix(base.Path, "/") + passthroughPath(c.door, c.route.rest)
-	u.RawPath = ""
+	// The caller's own escaping, so an escaped slash stays inside its
+	// segment. url.URL drops a RawPath that does not decode to Path.
+	u.RawPath = strings.TrimSuffix(base.EscapedPath(), "/") + passthroughPath(c.door, strings.TrimPrefix(c.r.URL.EscapedPath(), "/"+string(c.door)))
 	u.RawQuery = strippedQuery(c.r.URL.Query())
 	req, err := http.NewRequestWithContext(ctx, c.r.Method, u.String(), c.r.Body)
 	if err != nil {

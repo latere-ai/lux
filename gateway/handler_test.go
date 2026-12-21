@@ -785,6 +785,42 @@ func TestCountTokensEmulation(t *testing.T) {
 	}
 }
 
+// TestOpaquePaths: an opaque path reaches the Provider under its base URL
+// as the caller escaped it, and one with a dot segment, in any spelling,
+// is not in the table and reaches no Provider.
+func TestOpaquePaths(t *testing.T) {
+	w := newWorld(t)
+	var seen string
+	w.openai.respond(func(rw http.ResponseWriter, r *http.Request) { seen = r.RequestURI })
+	get := func(path string) *httptest.ResponseRecorder {
+		r := w.request("GET", path, "")
+		r.Header.Set("Authorization", "Bearer "+passthroughValue)
+		return w.do(r)
+	}
+	for path, want := range map[string]string{
+		"/openai/v1/files/a%2Fb?x=1":  "/v1/files/a%2Fb?x=1",
+		"/openai/v1/files/a%20b/c..d": "/v1/files/a%20b/c..d",
+		"/openai/v1/files/...":        "/v1/files/...",
+		"/openai/v1/files/%252e%252e": "/v1/files/%252e%252e",
+	} {
+		if rec := get(path); rec.Code != 200 || seen != want {
+			t.Errorf("%s: %d, the Provider saw %q, want %q", path, rec.Code, seen, want)
+		}
+	}
+	before := w.openai.count()
+	for _, path := range []string{
+		"/openai/v1/../admin", "/openai/v1/%2e%2e/admin", "/openai/v1/files/%2E%2e", "/openai/v1/files/./a",
+		"/openai/v1/files/%2e/a", "/openai/v1/files/..%2Fadmin", "/openai/v1/files%2F..%2F..%2Fadmin",
+	} {
+		if rec := get(path); errorCode(t, rec) != CodeNotFound {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Header().Get(HeaderError))
+		}
+	}
+	if n := w.openai.count() - before; n != 0 {
+		t.Errorf("%d refused paths reached the Provider", n)
+	}
+}
+
 // TestOpaqueRoutes: route_not_allowed without passthrough, the named
 // Lux-Provider with it, the sole candidate without the header, and
 // provider_required with two candidates; the body and the answer stream

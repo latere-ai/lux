@@ -90,11 +90,28 @@ func door(path string) (v1.Dialect, string) {
 // is not under the dialect's version prefix, and a method the table does
 // not list for a translated or model route, are not_found; a path
 // outside the four doors is door_not_found, whose sentence names them.
+//
+// An opaque path is joined to the Provider's base URL, so one with a "."
+// or ".." segment is not_found too: a Key reaches what is below the base
+// URL. path is decoded, so the segments are read in any spelling.
 func match(method, path string) (route, *failure) {
 	d, rest := door(path)
 	if d == "" {
 		return route{}, fail(CodeDoorNotFound, method+" "+path+" is under none of the doors")
 	}
+	rt, f := matchDoor(d, method, rest)
+	if f == nil && rt.class == ClassOpaque {
+		for segment := range strings.SplitSeq(rest, "/") {
+			if segment == "." || segment == ".." {
+				return route{}, notInTable(d, method, rest)
+			}
+		}
+	}
+	return rt, f
+}
+
+// matchDoor reads one door's rows of the table.
+func matchDoor(d v1.Dialect, method, rest string) (route, *failure) {
 	rt := route{door: d, rest: rest}
 	switch d {
 	case v1.DialectOpenAI:
