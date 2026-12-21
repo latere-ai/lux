@@ -164,7 +164,7 @@ func TestLimitUnauthenticatedCountsRefusedCredentials(t *testing.T) {
 // TestRequestsUnderWayDrawNothing: the requests of one address that are
 // being served take nothing from its bucket, so more of them than the
 // bucket holds run at once and a bad credential beside them is answered
-// 401, not 429. Bad credentials sent at once are counted when they end.
+// 401, not 429.
 func TestRequestsUnderWayDrawNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const perMinute = 3
@@ -204,6 +204,41 @@ func TestRequestsUnderWayDrawNothing(t *testing.T) {
 			if code := <-codes; code != http.StatusOK {
 				t.Fatalf("a request that authenticates: %d", code)
 			}
+		}
+	})
+}
+
+// TestCredentialsRefusedAtOnceAllCount: every credential an address had
+// refused counts, those answered together past what its bucket held too,
+// so the address waits until the rate has covered them all.
+func TestCredentialsRefusedAtOnceAllCount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const perMinute = 60
+		release := make(chan struct{})
+		h := LimitUnauthenticated(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			<-release
+			w.WriteHeader(http.StatusUnauthorized)
+		}), AddressLimiterOptions{PerMinute: perMinute})
+		send := func() *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil)
+			r.RemoteAddr = "203.0.113.7:4000"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			return rec
+		}
+		for range 3 * perMinute {
+			go send()
+		}
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		time.Sleep(2 * time.Minute)
+		if rec := send(); rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "1" {
+			t.Errorf("two minutes after three minutes' worth: %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+		}
+		time.Sleep(time.Second)
+		if rec := send(); rec.Code != http.StatusUnauthorized {
+			t.Errorf("once the rate covered them: %d", rec.Code)
 		}
 	})
 }

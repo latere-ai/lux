@@ -77,7 +77,7 @@ func LimitUnauthenticated(next http.Handler, o AddressLimiterOptions) http.Handl
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		if sw.status == http.StatusUnauthorized {
-			buckets.Allow(addr)
+			buckets.Adjust(addr, -1) // past zero, so refusals that ended together all count
 		}
 	})
 }
