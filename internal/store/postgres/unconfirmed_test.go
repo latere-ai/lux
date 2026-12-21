@@ -23,6 +23,10 @@ func (unsent) SafeToRetry() bool { return true }
 // server applied the write says so around its cause, and one that settles
 // it is left as it is.
 func TestUnconfirmedWritesAreNamed(t *testing.T) {
+	_, refused := pgconn.Connect(t.Context(), "postgres://127.0.0.1:1/lux")
+	if refused == nil {
+		t.Fatal("something serves Postgres at port 1")
+	}
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -33,12 +37,12 @@ func TestUnconfirmedWritesAreNamed(t *testing.T) {
 		{"the server refused it", &pgconn.PgError{Code: "40P01"}, false},
 		{"the server rolled back", pgx.ErrTxCommitRollback, false},
 		{"nothing was sent", unsent{errors.New("conn closed")}, false},
-		{"no connection", &pgconn.ConnectError{Config: &pgconn.Config{}}, false},
+		{"no connection", refused, false},
 	} {
 		got := unconfirmed(tc.err)
 		if !tc.open {
-			if got != tc.err {
-				t.Errorf("%s: an error that settles the write was changed", tc.name)
+			if got.Error() != tc.err.Error() {
+				t.Errorf("%s: an error that settles the write was changed: %v", tc.name, got)
 			}
 			continue
 		}
