@@ -22,7 +22,9 @@ import (
 type usage struct{ s *Store }
 
 // AddRows implements store.Usage: one upsert per row on the primary key,
-// the sums added and the labels replaced, in one batch.
+// the sums added and the labels replaced, in one batch. Every batch locks
+// its rows in key order, so two replicas that flush the same rows wait for
+// each other and never in a circle.
 func (u usage) AddRows(ctx context.Context, rows []metering.Aggregate) error {
 	for _, a := range rows {
 		if a.Bucket.IsZero() {
@@ -35,9 +37,10 @@ func (u usage) AddRows(ctx context.Context, rows []metering.Aggregate) error {
 		}
 		return nil
 	}
+	ordered := slices.SortedFunc(slices.Values(rows), func(a, b metering.Aggregate) int { return a.Key().Compare(b.Key()) })
 	err := u.s.write(ctx, func(q pgx.Tx) error {
 		batch := &pgx.Batch{}
-		for _, a := range rows {
+		for _, a := range ordered {
 			labels, err := labelsText(a.Labels)
 			if err != nil {
 				return err

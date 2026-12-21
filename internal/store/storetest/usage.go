@@ -4,6 +4,7 @@
 package storetest
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -362,6 +363,35 @@ func sumOf(rows []metering.Row) (requests, cost int64) {
 		cost += r.Cost
 	}
 	return requests, cost
+}
+
+// usageAddsInAnyOrder: two replicas that flush the same rows at once, each
+// in an order of its own, both succeed, and the rows hold both sums.
+func usageAddsInAnyOrder(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	rows := metering.Aggregates(usageRecords(120))
+	reversed := slices.Clone(rows)
+	slices.Reverse(reversed)
+	const flushes = 20
+	done := make(chan error, 2)
+	for _, batch := range [][]metering.Aggregate{rows, reversed} {
+		go func() {
+			var err error
+			for range flushes {
+				err = errors.Join(err, s.Usage().AddRows(ctx, batch))
+			}
+			done <- err
+		}()
+	}
+	noErr(t, errors.Join(<-done, <-done), "AddRows at once")
+	var want int64
+	for _, a := range rows {
+		want += 2 * flushes * a.Requests
+	}
+	got, err := s.Usage().QueryRows(ctx, metering.Query{From: usageStart.Add(-time.Hour), To: usageStart.Add(4 * time.Hour)})
+	noErr(t, err, "QueryRows")
+	requests, _ := sumOf(got)
+	equal(t, requests, want, "the requests of every flush")
 }
 
 // usageRollUp is spec 038's store half: the hourly rows page in key
