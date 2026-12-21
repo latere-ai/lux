@@ -120,9 +120,10 @@ type agent struct {
 // Run opens one session and serves it until it ends. It returns nil
 // when ctx ended, which is a clean stop the gateway sees at once; a
 // *CloseError when the gateway closed the session, with the reason the
-// caller acts on; a *RefusedError when the connect was refused; and the
-// transport's error when the stream broke, which a caller retries with
-// backoff. Every goroutine Run started has ended when it returns, so
+// caller acts on; a *RefusedError when the connect was refused; and an
+// error of neither type when the stream broke or the gateway said nothing
+// for one heartbeat window, which a caller retries with backoff. Every
+// goroutine Run started has ended when it returns, so
 // nothing writes to the logger after the caller has its answer.
 func Run(ctx context.Context, o Options) error {
 	a, err := newAgent(o)
@@ -187,14 +188,26 @@ func Run(ctx context.Context, o Options) error {
 		a.wg.Go(func() { a.park(sctx) })
 	}
 	a.wg.Go(func() { a.heartbeat(sctx, pw, ttl, token) })
+	// The gateway answers every heartbeat, so a window without a frame is a
+	// gateway that is gone while its connection still looks open.
+	var silent atomic.Bool
+	window := time.AfterFunc(ttl, func() {
+		silent.Store(true)
+		cancel()
+	})
+	defer window.Stop()
 	for {
 		var f wire.Frame
 		if err := wire.ReadLine(rd, &f); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
+			if silent.Load() {
+				return fmt.Errorf("agent: the gateway answered no heartbeat within %s", ttl)
+			}
 			return fmt.Errorf("agent: the session stream ended: %w", err)
 		}
+		window.Reset(ttl)
 		switch f.Type {
 		case wire.TypeHeartbeat:
 		case wire.TypeClose:

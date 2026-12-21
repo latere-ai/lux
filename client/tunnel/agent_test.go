@@ -36,7 +36,8 @@ type fakeGateway struct {
 	frames   []wire.Frame
 	answers  []answer
 	carriers []http.Header
-	refuse   int // carriers to refuse before accepting
+	refuse   int  // carriers to refuse before accepting
+	silent   bool // read the heartbeats and answer none
 }
 
 // answer is what one carrier brought back.
@@ -80,6 +81,9 @@ func (g *fakeGateway) session(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		g.frames = append(g.frames, f)
 		g.mu.Unlock()
+		if g.silent {
+			continue
+		}
 		_ = wire.WriteLine(out, wire.Frame{Type: wire.TypeHeartbeat})
 		if f.Token == g.fresh && g.reason != "" {
 			_ = wire.WriteLine(out, wire.Frame{Type: wire.TypeClose, Reason: g.reason})
@@ -351,6 +355,25 @@ func TestRunStopsCleanly(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return")
+	}
+}
+
+// TestRunEndsWhenTheGatewayIsSilent: a gateway that answers no heartbeat
+// for one window is gone, whatever its connection looks like, and the
+// error is one the caller connects again on.
+func TestRunEndsWhenTheGatewayIsSilent(t *testing.T) {
+	g := newFakeGateway(t, "")
+	g.silent = true
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := Run(ctx, Options{Gateway: g.srv.URL, Provider: "laptop", Upstream: "http://127.0.0.1:1", Token: func() (string, error) { return "t1", nil }, Logger: slog.New(slog.DiscardHandler)})
+	var closed *CloseError
+	var refused *RefusedError
+	if err == nil || errors.As(err, &closed) || errors.As(err, &refused) || !strings.Contains(err.Error(), "no heartbeat within 300ms") {
+		t.Fatalf("Run with a silent gateway: %v", err)
+	}
+	if len(g.heartbeats()) == 0 {
+		t.Error("the agent sent no heartbeat before it gave up")
 	}
 }
 

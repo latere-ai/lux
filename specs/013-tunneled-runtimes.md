@@ -258,7 +258,7 @@ no request bytes.
 |---|---|---|
 | gateway to agent | `{"type":"ready","session":"tun_...","ttl":"30s","carriers":4}` | the session is registered; park this many carriers and heartbeat within this window |
 | agent to gateway | `{"type":"heartbeat"}` or `{"type":"heartbeat","token":"<bearer>"}` | the agent and its runtime are alive; sent every `ttl/3`; `token` is a fresh bearer for the session, verified as above |
-| gateway to agent | `{"type":"heartbeat"}` | the registry row was renewed |
+| gateway to agent | `{"type":"heartbeat"}` | the registry row was renewed; an agent that has no frame for one `ttl` takes the gateway for gone and connects again |
 | gateway to agent | `{"type":"close","reason":"..."}` | the session ends; `superseded`, `token_expired`, `provider_deleted`, or `draining` |
 
 A `close` reason tells the agent what to do next, and [[014-agent-client]]
