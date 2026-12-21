@@ -148,11 +148,12 @@ func (c *call) endStream(f *failure) *failure {
 // event decoded with the target's codec and encoded with the door's,
 // flushed per event, the Model's name written on message_start and the
 // usage read from every event that carries it. A target that answered a
-// stream request with one JSON body is decoded whole and re-emitted as
-// the door's event sequence. The status and the headers are written
-// and flushed as soon as the upstream's headers have arrived, before
-// the first event is waited for, so the caller's time to first byte is
-// the upstream's and not the first event's. A stream that fails past
+// stream request with one JSON body is read whole first, so one that does
+// not arrive whole is the door's ordinary error answer, and re-emitted as
+// the door's event sequence. Of a stream, the status and the headers are
+// written and flushed as soon as the upstream's headers have arrived,
+// before the first event is waited for, so the caller's time to first byte
+// is the upstream's and not the first event's. A stream that fails past
 // its first event ends with the door's one error frame, which endStream
 // writes, so the bridge is given no Fail of its own: one writer of the
 // frame, never two.
@@ -161,19 +162,22 @@ func (c *call) streamTranslated(ctx context.Context, t Target, resp *http.Respon
 	if f != nil {
 		return f
 	}
+	stream := isSSE(resp.Header.Get("Content-Type"))
+	var body []byte
+	if !stream {
+		if body, f = c.readWhole(ctx, resp); f != nil {
+			return f
+		}
+	}
 	c.w.Header().Set("Content-Type", "text/event-stream")
 	c.w.WriteHeader(http.StatusOK)
 	c.w.Flush()
 	opts := bridge.StreamOptions{Model: c.model.Metadata.Name, Flush: c.w.Flush}
 	var usage bridge.Usage
 	var err error
-	if isSSE(resp.Header.Get("Content-Type")) {
+	if stream {
 		usage, err = b.Stream(c.w, resp.Body, opts)
 	} else {
-		body, f := c.readWhole(ctx, resp)
-		if f != nil {
-			return f
-		}
 		usage, err = b.StreamResponse(c.w, body, opts)
 	}
 	c.tokens = tokensOf(usage)

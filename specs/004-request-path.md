@@ -463,8 +463,10 @@ boundaries. On translation the response is `Content-Type:
 text/event-stream` and the gateway's event loop decodes each upstream
 event with the target dialect's `EventDecoder` and encodes it with the
 door's `EventEncoder`, flushing per event; a target that answers a stream
-request with one JSON body is decoded whole and re-emitted as the
-door's event sequence, so the caller sees a stream either way. The
+request with one JSON body is read whole and re-emitted as the
+door's event sequence, so the caller sees a stream either way, and a
+body that breaks off or crosses the cap is `502 upstream_error` with no
+stream begun. The
 record's tokens come from the stream's usage members, the last value
 of each member winning: Anthropic reports input on `message_start` and
 output on `message_delta`, OpenAI on the final chunk or on

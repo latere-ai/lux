@@ -4,6 +4,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -379,6 +380,36 @@ func TestStreamErrorFramePerDoor(t *testing.T) {
 	})
 	if rec := w.post("/openai/v1/chat/completions", chatBody("gpt-slow", false)); errorCode(t, rec) != CodeUpstreamTimeout {
 		t.Errorf("stalled body: %s", rec.Header().Get(HeaderError))
+	}
+}
+
+// TestCutBodyForAStreamIsAnError: a target that answers a stream request
+// with one JSON body, on a translated route, and breaks it off or sends
+// more than the cap, is the door's ordinary error and not an empty stream.
+func TestCutBodyForAStreamIsAnError(t *testing.T) {
+	w := newWorld(t)
+	for name, body := range map[string]func(http.ResponseWriter, *http.Request){
+		"cut": func(rw http.ResponseWriter, _ *http.Request) {
+			rw.Header().Set("Content-Type", "application/json")
+			rw.Header().Set("Content-Length", "1000")
+			rw.WriteHeader(200)
+			_, _ = io.WriteString(rw, `{"id":`)
+			_ = http.NewResponseController(rw).Flush()
+			panic(http.ErrAbortHandler)
+		},
+		"above the cap": func(rw http.ResponseWriter, _ *http.Request) {
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write(bytes.Repeat([]byte(" "), 1<<20+1))
+		},
+	} {
+		w.openai.respond(body)
+		rec := w.post("/anthropic/v1/messages", messagesBody("gpt", true))
+		if rec.Code != http.StatusBadGateway || errorCode(t, rec) != CodeUpstreamError || rec.Header().Get("Content-Type") != "application/json" {
+			t.Errorf("%s: %d %v %s", name, rec.Code, rec.Header(), rec.Body.String())
+		}
+		if got := w.recorder.last(t); got.Status != StatusFailed || got.Error != CodeUpstreamError {
+			t.Errorf("%s: record %s %s", name, got.Status, got.Error)
+		}
 	}
 }
 

@@ -35,6 +35,11 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **A streamed request gets an error when the upstream's answer breaks off
+  before the stream began.** On a translated route, an upstream that answered a
+  stream request with one JSON body and cut it, or sent more than the body
+  limit, left the caller with status 200 and an empty stream. The answer is now
+  `502 upstream_error`.
 - **A failed model list stays in `status.health.lastError` until one succeeds.**
   The next good probe erased it 30 seconds later, and a list that ran into the
   Provider's timeout was never written there, so a catalog could be old with
