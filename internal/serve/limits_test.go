@@ -581,6 +581,41 @@ func TestExhaustionIsAnnouncedOnce(t *testing.T) {
 	}
 }
 
+// TestRefusedWindowReopens: a replica that refuses on a total another
+// replica has since settled below reads the total again at its next flush,
+// for a Key's spend window and for a Budget's, and admits the requests that
+// fit.
+func TestRefusedWindowReopens(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	p := priced("p", "0.01", "0.01", "USD")
+	budget := h.budget(t, "team", "1.00", "USD", "30d", true)
+	limited, _ := h.key(t, "limited", spends("1.00", "USD", "30d"))
+	drawing, _ := h.key(t, "drawing", draws(budget))
+	for _, k := range []*v1.Key{limited, drawing} {
+		a, b := h.limiter(h.st, nil, manifest.Defaults{}), h.limiter(h.st, nil, manifest.Defaults{})
+		// b holds an estimate of 98 cents while a learns the total with it.
+		large, ref := reserve(t, b, k, p, 1, 97)
+		if ref != nil {
+			t.Fatal(ref)
+		}
+		b.Flush(ctx)
+		if ref := spendOne(t, a, k, p); ref != nil {
+			t.Fatal(ref)
+		}
+		a.Flush(ctx)
+		if _, ref := reserve(t, a, k, p, 1, 4); ref == nil {
+			t.Fatalf("%s: five cents were admitted on 99 of 100", k.Metadata.Name)
+		}
+		large.Settle(ctx, gateway.Tokens{Input: 1})
+		b.Flush(ctx)
+		a.Flush(ctx)
+		if _, ref := reserve(t, a, k, p, 1, 4); ref != nil {
+			t.Fatalf("%s: refused with two of 100 cents spent: %v", k.Metadata.Name, ref)
+		}
+	}
+}
+
 // TestUnpricedRule: an unpriced Model and an opaque route are
 // model_unpriced under a spend limit or a Budget, hard or soft, without
 // allowUnpriced, served with it, and served under neither.

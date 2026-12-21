@@ -21,6 +21,11 @@ refused before it is pushed.
   usage rows, the spend counters and the request log were written for the last
   time when the stop signal arrived, and a request answered in the minute of
   draining after it was in none of them.
+- **A Key or Budget is admitted again once its spending is back under the
+  limit.** With several replicas, one that had refused a request kept the total
+  it refused on until the window reset, even after another replica had settled
+  a large estimate for much less. It now reads the total again within
+  `LUX_METERING_FLUSH`.
 
 ## v0.25.1 - 2026-12-12
 

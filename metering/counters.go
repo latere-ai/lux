@@ -31,7 +31,9 @@ const DefaultFlush = time.Second
 // returns replaces the replica's view of that key. A hard limit's check
 // is Total plus the request's estimate against the amount, which reads
 // this replica's own spending at once and every other replica's within
-// one flush; Overshoot states the bound that gives.
+// one flush; Overshoot states the bound that gives. A key that was checked
+// and got no delta, which is what a refusal leaves, is read back by the next
+// Flush, so a replica stops refusing once the others settled below it.
 type Counters struct {
 	store CounterStore
 	flush time.Duration
@@ -47,6 +49,7 @@ type row struct {
 	pending   int64     // added since, not yet flushed
 	expiresAt time.Time // the window's reset, zero for none
 	touched   time.Time // the last Add or Flush, for dropping finished windows
+	asked     bool      // Known answered a check since the last flush
 }
 
 // Option configures NewCounters.
@@ -98,11 +101,13 @@ func (c *Counters) Total(key string) int64 {
 	return 0
 }
 
-// Known is the store's total for key as of this replica's last flush.
+// Known is the store's total for key as of this replica's last flush, and
+// has the next Flush read it again when there is no delta to write for it.
 func (c *Counters) Known(key string) int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r, ok := c.rows[key]; ok {
+		r.asked = true
 		return r.known
 	}
 	return 0
@@ -124,7 +129,8 @@ func (c *Counters) Pending(key string) int64 {
 // returns it as part of known, so a concurrent Total never sees a key's
 // own spend regress across a flush. A key whose Add fails keeps its
 // delta for the next flush, and the error names it; the other keys still
-// flush. Rows of windows that reset
+// flush. The keys Known answered for that have no delta are read back in one
+// Read. Rows of windows that reset
 // before the previous flush and hold no delta are dropped, so a replica
 // that lives through many windows does not keep every one.
 func (c *Counters) Flush(ctx context.Context) error {
@@ -136,6 +142,7 @@ func (c *Counters) Flush(ctx context.Context) error {
 	c.mu.Lock()
 	now := c.now()
 	batch := make([]dirty, 0, len(c.rows))
+	var stale []string
 	for key, r := range c.rows {
 		if r.pending != 0 {
 			// The delta stays in pending, and so in Total, until the store
@@ -148,10 +155,28 @@ func (c *Counters) Flush(ctx context.Context) error {
 		}
 		if !r.expiresAt.IsZero() && r.expiresAt.Before(now) && r.touched.Add(c.flush).Before(now) {
 			delete(c.rows, key)
+			continue
+		}
+		if r.asked {
+			stale = append(stale, key)
 		}
 	}
 	c.mu.Unlock()
 	var errs []error
+	if len(stale) > 0 {
+		totals, err := c.store.Read(ctx, stale)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("reading %d counters back: %w", len(stale), err))
+		} else {
+			c.mu.Lock()
+			for _, key := range stale {
+				if r := c.rows[key]; r != nil {
+					r.known, r.asked = totals[key], false
+				}
+			}
+			c.mu.Unlock()
+		}
+	}
 	for _, d := range batch {
 		total, err := c.store.Add(ctx, d.key, d.delta, d.expiresAt)
 		c.mu.Lock()
@@ -170,7 +195,7 @@ func (c *Counters) Flush(ctx context.Context) error {
 			// known+pending throughout, delta counted on exactly one side.
 			r.known = total
 			r.pending -= d.delta
-			r.touched = now
+			r.touched, r.asked = now, false
 		}
 		c.mu.Unlock()
 	}

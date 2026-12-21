@@ -279,8 +279,11 @@ total replaces the replica's cached store value and the delta resets.
 A replica that has never added to a key holds no view of it and admits
 its first request under that key on an empty view, which is the one
 request of the bound's last term; it learns the store's total at its
-own first flush of that key. There is no per-request store read: the
-check a hard limit makes is
+own first flush of that key. A key that was checked and got no delta,
+which is what a refusal leaves, is read back at the next flush, so a
+replica that refuses on a total the others have settled below admits
+again within one flush. There is no per-request store read: the check a
+hard limit makes is
 
 ```
 spent = lastStoreTotal + localDelta

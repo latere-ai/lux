@@ -132,6 +132,9 @@ type fakeStore struct {
 	expires map[string]time.Time
 	refuse  string
 	adds    int
+	reads   int
+
+	refuseReads bool
 }
 
 var errRefused = errors.New("the store refuses this key")
@@ -157,6 +160,10 @@ func (s *fakeStore) Add(_ context.Context, key string, delta int64, expiresAt ti
 func (s *fakeStore) Read(_ context.Context, keys []string) (map[string]int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reads++
+	if s.refuseReads {
+		return nil, errRefused
+	}
 	out := map[string]int64{}
 	for _, k := range keys {
 		if v, ok := s.totals[k]; ok {
@@ -169,8 +176,9 @@ func (s *fakeStore) Read(_ context.Context, keys []string) (map[string]int64, er
 // TestCountersDeltaAndFlush: Add and Total never reach the store, one
 // flush writes one Add per dirty key and takes the returned total as
 // known, a second replica's spending is seen at the next flush, a
-// refused key keeps its delta and is named, and a finished window with
-// nothing pending is dropped after the next flush.
+// refused key keeps its delta and is named, a key that was only checked is
+// read back, and a finished window with nothing pending is dropped after
+// the next flush.
 func TestCountersDeltaAndFlush(t *testing.T) {
 	ctx := t.Context()
 	now := at
@@ -220,6 +228,31 @@ func TestCountersDeltaAndFlush(t *testing.T) {
 	before := st.adds
 	if err := a.Flush(ctx); err != nil || st.adds != before {
 		t.Fatalf("an empty flush wrote: %v, adds %d", err, st.adds-before)
+	}
+	// A key that was checked and got no delta is read back, once.
+	if err := b.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.Add("k", -100, resets)
+	if err := b.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Known("k"); got != 113 {
+		t.Fatalf("known before the flush = %d", got)
+	}
+	reads := st.reads
+	st.refuseReads = true
+	if err := a.Flush(ctx); !errors.Is(err, errRefused) || a.Total("k") != 113 {
+		t.Fatalf("a refused read back: %v, total %d", err, a.Total("k"))
+	}
+	st.refuseReads = false
+	for range 2 {
+		if err := a.Flush(ctx); err != nil || a.Total("k") != 13 {
+			t.Fatalf("the read back: %v, total %d", err, a.Total("k"))
+		}
+	}
+	if st.reads != reads+2 {
+		t.Fatalf("%d reads back, want the refused one and one more", st.reads-reads)
 	}
 	// The finished window is dropped once it reset and a flush interval
 	// passed since it was touched; the none window is kept.

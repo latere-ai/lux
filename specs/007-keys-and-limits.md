@@ -454,7 +454,8 @@ is one replica's deltas over the store's `Counters()`, with `Add`
 carrying the window's expiry the store writes when it first sees the
 key, `Known` and `Pending` the two terms of the check, `Flush` one add
 per dirty key whose returned total replaces the known value and whose
-failure keeps the delta, and `Run` the flush on the interval and once
+failure keeps the delta, and one read of the keys that were checked and
+have no delta, and `Run` the flush on the interval and once
 more at stop. The Limiter of `internal/serve` composes the buckets
 with `metering.Counters` over the store, and it feeds the three
 counters of a Key: one request at admission, the estimate at admission
