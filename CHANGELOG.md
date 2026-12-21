@@ -35,6 +35,8 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **`GET /v1/usage` counts every hour once while usage is folded into months.**
+  A query that ran during the fold could count a folded hour twice.
 - **Replicas that write the same usage rows at once no longer fail each
   other.** One of the two writes was refused by Postgres and tried again, and
   its rows were lost when the replica was stopping.

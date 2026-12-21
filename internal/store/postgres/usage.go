@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,18 +68,22 @@ func (u usage) AddRows(ctx context.Context, rows []metering.Aggregate) error {
 	return nil
 }
 
-// QueryRows implements store.Usage: the hourly rows inside the range
-// that pass the filters, read from the table, grouped by metering.Group
-// so the answer equals the memory store's and the pure fold's.
+// QueryRows implements store.Usage: the hourly rows inside the range and
+// the monthly rows whose month overlaps it, that pass the filters, grouped
+// by metering.Group so the answer equals the memory store's and the pure
+// fold's. Both tables are read by one statement, which sees one instant, so
+// a row the roll-up moves meanwhile is counted once.
 func (u usage) QueryRows(ctx context.Context, q metering.Query) ([]metering.Row, error) {
 	// An hour that overlaps the range is inside it: bucket < to and
 	// bucket + 1h > from, the latter spelled so the bucket index serves it.
-	where := []string{"bucket < $1", "bucket > $2"}
-	args := []any{q.To, q.From.Add(-time.Hour)}
+	// A month overlaps when it starts before to and on or after the first
+	// instant of from's month.
+	args := []any{q.To, q.From.Add(-time.Hour), metering.IntervalMonth.Bucket(q.From).Add(-time.Nanosecond)}
+	filters := ""
 	add := func(column string, values []string) {
 		if len(values) > 0 {
 			args = append(args, values)
-			where = append(where, column+" = ANY($"+strconv.Itoa(len(args))+"::text[])")
+			filters += " AND " + column + " = ANY($" + strconv.Itoa(len(args)) + "::text[])"
 		}
 	}
 	add("key_id", q.Keys)
@@ -93,30 +96,16 @@ func (u usage) QueryRows(ctx context.Context, q metering.Query) ([]metering.Row,
 			return nil, fmt.Errorf("postgres: Usage.QueryRows: %w", err)
 		}
 		args = append(args, labels)
-		where = append(where, "labels @> $"+strconv.Itoa(len(args))+"::jsonb")
+		filters += " AND labels @> $" + strconv.Itoa(len(args)) + "::jsonb"
 	}
 	var matched []metering.Aggregate
 	err := u.s.read(ctx, func(qr querier) error {
-		hourly, err := scanAggregates(qr.Query(ctx, `SELECT `+aggregateColumns+` FROM usage_hourly WHERE `+strings.Join(where, " AND "), args...))
-		if err != nil {
-			return err
-		}
-		matched = append(matched, hourly...)
-		// A monthly row overlaps the range when its month starts before
-		// to and on or after the first instant of from's month; the same
-		// filters, and MonthOverlaps, hold it to the rest.
-		monthArgs := slices.Clone(args)
-		monthArgs[1] = metering.IntervalMonth.Bucket(q.From).Add(-time.Nanosecond)
-		monthly, err := scanAggregates(qr.Query(ctx, `SELECT `+aggregateColumns+` FROM usage_monthly WHERE `+strings.Join(where, " AND "), monthArgs...))
-		if err != nil {
-			return err
-		}
-		for _, a := range monthly {
-			if q.MonthOverlaps(a) {
-				matched = append(matched, a)
-			}
-		}
-		return nil
+		var err error
+		matched, err = scanAggregates(qr.Query(ctx, `
+			SELECT `+aggregateColumns+` FROM usage_hourly WHERE bucket < $1 AND bucket > $2`+filters+`
+			UNION ALL
+			SELECT `+aggregateColumns+` FROM usage_monthly WHERE bucket < $1 AND bucket > $3`+filters, args...))
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("postgres: Usage.QueryRows: %w", err)

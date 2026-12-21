@@ -63,6 +63,7 @@ func Run(t *testing.T, newStore Factory) {
 		{"TestRecordsAreBoundedInAll", recordsAreBoundedInAll},
 		{"TestRecordsByRequestLabel", recordsByRequestLabel},
 		{"TestUsageAddsInAnyOrder", usageAddsInAnyOrder},
+		{"TestUsageReadsAcrossTheFold", usageReadsAcrossTheFold},
 		{"TestUsageRollUp", usageRollUp},
 		{"TestUsageRedactOwner", usageRedactOwner},
 		{"TestReadyAndClose", readyAndClose},

@@ -394,6 +394,41 @@ func usageAddsInAnyOrder(t *testing.T, s store.Store) {
 	equal(t, requests, want, "the requests of every flush")
 }
 
+// usageReadsAcrossTheFold: a query that runs while hourly rows are folded
+// into their month counts each of them once.
+func usageReadsAcrossTheFold(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	const hours = 300
+	first := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	rows := make([]metering.Aggregate, hours)
+	for i := range rows {
+		rows[i] = metering.Aggregate{Bucket: first.Add(time.Duration(i) * time.Hour), KeyID: "key_A", Status: metering.StatusOK, Requests: 1}
+	}
+	noErr(t, s.Usage().AddRows(ctx, rows), "AddRows")
+	folded := make(chan error, 1)
+	go func() {
+		var whole metering.RetentionRule
+		var err error
+		for _, a := range rows {
+			_, _, e := s.Usage().Fold(ctx, []metering.Move{{From: a.Key(), To: whole.MonthlyRow(a)}}, nil)
+			err = errors.Join(err, e)
+		}
+		folded <- err
+	}()
+	for running := true; running; {
+		select {
+		case err := <-folded:
+			noErr(t, err, "Fold")
+			running = false
+		default:
+		}
+		got, err := s.Usage().QueryRows(ctx, metering.Query{From: first, To: first.AddDate(0, 1, 0)})
+		noErr(t, err, "QueryRows")
+		requests, _ := sumOf(got)
+		equal(t, requests, hours, "the requests of a query during the fold")
+	}
+}
+
 // usageRollUp is spec 038's store half: the hourly rows page in key
 // order after a key; a fold deletes each hourly row and adds the sums it
 // held into its monthly row, once however often it runs; the usage
