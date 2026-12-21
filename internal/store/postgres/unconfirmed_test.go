@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"strings"
 	"testing"
 
@@ -23,9 +24,16 @@ func (unsent) SafeToRetry() bool { return true }
 // server applied the write says so around its cause, and one that settles
 // it is left as it is.
 func TestUnconfirmedWritesAreNamed(t *testing.T) {
-	_, refused := pgconn.Connect(t.Context(), "postgres://127.0.0.1:1/lux")
+	config, err := pgconn.ParseConfig("postgres://127.0.0.1/lux?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.DialFunc = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("connection refused")
+	}
+	_, refused := pgconn.ConnectConfig(t.Context(), config)
 	if refused == nil {
-		t.Fatal("something serves Postgres at port 1")
+		t.Fatal("a connection that was refused is open")
 	}
 	for _, tc := range []struct {
 		name string
