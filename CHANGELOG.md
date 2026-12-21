@@ -40,6 +40,10 @@ refused before it is pushed.
 
 ### Fixed
 
+- **Many requests at once from one address are no longer refused.** Each
+  request under way took a place in the limit on refused credentials, 60 a
+  minute by default, so a client or a proxy with more than that in flight got
+  `rate_limited`. Only a refused credential counts now.
 - **A Model comes back after its Provider failed, whatever becomes of the
   request that tries it.** After five failures a target is left out for 30
   seconds and then tried with one request. When the caller of that request

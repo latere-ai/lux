@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"latere.ai/x/pkg/clientip"
@@ -59,8 +60,7 @@ func TestClientAddressRule(t *testing.T) {
 }
 
 // TestLimitUnauthenticatedCountsRefusedCredentials: the per-address
-// bucket is charged before the handler and refunded unless the handler
-// answered 401, so a caller who authenticates is never limited by it
+// bucket is charged when the handler answered 401, so a caller who authenticates is never limited by it
 // while a flood of bad credentials from one address is refused
 // rate_limited in the plane's shape with Retry-After and the RateLimit
 // headers; another address has its own bucket; a bucket of zero is no
@@ -159,6 +159,53 @@ func TestLimitUnauthenticatedCountsRefusedCredentials(t *testing.T) {
 			t.Fatalf("a served request was charged: %d", rec.Code)
 		}
 	}
+}
+
+// TestRequestsUnderWayDrawNothing: the requests of one address that are
+// being served take nothing from its bucket, so more of them than the
+// bucket holds run at once and a bad credential beside them is answered
+// 401, not 429. Bad credentials sent at once are counted when they end.
+func TestRequestsUnderWayDrawNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const perMinute = 3
+		release := make(chan struct{})
+		h := LimitUnauthenticated(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			<-release
+		}), AddressLimiterOptions{PerMinute: perMinute})
+		send := func(credential string) int {
+			r := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil)
+			r.RemoteAddr = "203.0.113.7:4000"
+			if credential != "" {
+				r.Header.Set("Authorization", credential)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			return rec.Code
+		}
+		codes := make(chan int, 10*perMinute)
+		for range cap(codes) {
+			go func() { codes <- send("Bearer good") }()
+		}
+		synctest.Wait()
+		for i := range perMinute {
+			if code := send(""); code != http.StatusUnauthorized {
+				t.Errorf("bad credential %d beside requests under way: %d", i+1, code)
+			}
+		}
+		if code := send(""); code != http.StatusTooManyRequests {
+			t.Errorf("a bad credential past the bucket: %d", code)
+		}
+		close(release)
+		for range cap(codes) {
+			if code := <-codes; code != http.StatusOK {
+				t.Fatalf("a request that authenticates: %d", code)
+			}
+		}
+	})
 }
 
 func TestStatusWriterUnwraps(t *testing.T) {

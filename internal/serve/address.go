@@ -41,13 +41,13 @@ const addressIdle = 10 * time.Minute
 
 // LimitUnauthenticated bounds the requests one client address may send
 // before authentication, on both planes: a token is taken from the
-// address's bucket before the handler runs and given back after it
-// unless the handler answered 401, so the bucket counts refused
-// credentials, a flood of bad tokens or guessed Key values, and not the
-// requests of a caller behind one address who authenticates. A refusal
-// is rate_limited in the shape of the plane the path names, with
+// address's bucket when the handler answered 401, so the bucket counts
+// refused credentials, a flood of bad tokens or guessed Key values, and
+// not the requests of a caller behind one address who authenticates,
+// however many of them run at once. A request that finds the bucket empty
+// is refused rate_limited in the shape of the plane the path names, with
 // Retry-After and the RateLimit headers, before the store, the verifier,
-// or the handler is touched.
+// or the handler is touched. A request under way counts when it ends.
 func LimitUnauthenticated(next http.Handler, o AddressLimiterOptions) http.Handler {
 	if o.PerMinute <= 0 {
 		return next
@@ -62,7 +62,7 @@ func LimitUnauthenticated(next http.Handler, o AddressLimiterOptions) http.Handl
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		addr := clientip.Address(r, o.Trusted)
 		buckets.SetRate(addr, o.PerMinute)
-		a := buckets.Allow(addr)
+		a := buckets.Peek(addr)
 		if !a.OK {
 			id := o.NewID()
 			h := w.Header()
@@ -76,8 +76,8 @@ func LimitUnauthenticated(next http.Handler, o AddressLimiterOptions) http.Handl
 		}
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
-		if sw.status != http.StatusUnauthorized {
-			buckets.Adjust(addr, 1)
+		if sw.status == http.StatusUnauthorized {
+			buckets.Allow(addr)
 		}
 	})
 }
