@@ -192,10 +192,12 @@ func TestTunnelObserveFoldsIntoHealth(t *testing.T) {
 		t.Fatalf("with a row: %+v", got)
 	}
 	job.Observe(p.Status.ID, true)
+	job.publishMoved(t.Context())
 	if got := h.get(t, p.Status.ID).Status.Health; got.State != v1.HealthDegraded {
 		t.Fatalf("after a failed outcome: %+v", got)
 	}
 	job.Observe(p.Status.ID, false)
+	job.publishMoved(t.Context())
 	if got := h.get(t, p.Status.ID).Status.Health; got.State != v1.HealthHealthy {
 		t.Fatalf("after a success: %+v", got)
 	}

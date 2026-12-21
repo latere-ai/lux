@@ -395,7 +395,11 @@ the holder's next tick, and left alone after.
 Under `probe` the counter is fed by probes and by traffic both, so a
 Provider that fails ten requests inside one probe interval is
 `Unreachable` before the next probe. Every replica's `Observe` feeds
-its own view; the holder's feeds the published state too. The state a
+its own view; the holder's feeds the published state too. `Observe`
+runs on the request and touches no store: a state it moves is written,
+with its event, by the job's own loop, and an outcome that moves
+nothing writes nothing, so a store that does not answer holds up no
+request. The state a
 replica acts on is `serve.Health.View(providerID)`, the worse of the
 two, which [[008-routing-and-models]]'s selection reads. A probe, or a tunneled
 Provider's heartbeat, that is newer than the last failure a replica saw

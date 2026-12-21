@@ -26,6 +26,10 @@ refused before it is pushed.
   it refused on until the window reset, even after another replica had settled
   a large estimate for much less. It now reads the total again within
   `LUX_METERING_FLUSH`.
+- **Requests no longer wait for the health status to be written.** On the
+  replica that publishes Provider health, every finished request wrote
+  `status.health` to the store while the next ones waited, so a database that
+  did not answer stopped the doors there. A request now writes nothing.
 
 ## v0.25.1 - 2026-12-12
 

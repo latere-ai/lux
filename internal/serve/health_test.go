@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,6 +83,7 @@ func TestHealthTransitions(t *testing.T) {
 				h.advance(time.Second)
 				if step.passive {
 					job.Observe(p.Status.ID, step.failed)
+					job.publishMoved(t.Context())
 				} else {
 					if step.status == 0 {
 						p.Spec.BaseURL = "http://127.0.0.1:1"
@@ -300,6 +302,7 @@ func TestUnreachableComesBack(t *testing.T) {
 					t.Fatalf("%s has no target although the Provider answers", who)
 				}
 				replica.Observe(p.Status.ID, false)
+				replica.publishMoved(ctx)
 				if replica.View(p.Status.ID) != v1.HealthHealthy {
 					t.Fatalf("%s after a success: %s", who, replica.View(p.Status.ID))
 				}
@@ -460,13 +463,13 @@ func TestHealthStoreFailures(t *testing.T) {
 	}
 	job.acquire(t.Context())
 	job.Tick(ended)
-	job.mu.Lock()
+	job.work.Lock()
 	job.record(ended, p, true, "x", true)
 	job.resetToUnknown(ended, h.provider(t, "quiet", v1.DialectOpenAI, "http://127.0.0.1:1", func(p *v1.Provider) {
 		p.Spec.Health.Mode = v1.HealthNone
 		p.Status.Health = &v1.HealthStatus{State: v1.HealthHealthy}
 	}))
-	job.mu.Unlock()
+	job.work.Unlock()
 	for _, want := range []string{"health: acquiring the lease", "health: reading the Providers", "health: writing status.health"} {
 		if !strings.Contains(h.logged(), want) {
 			t.Errorf("log lacks %q:\n%s", want, h.logged())
@@ -483,6 +486,95 @@ func TestHealthStoreFailures(t *testing.T) {
 	if held, err := h.st.Leases().Acquire(t.Context(), store.LeaseHealth, "b", store.LeaseTTL); err != nil || !held {
 		t.Fatalf("the lease was not released: %v, %v", held, err)
 	}
+}
+
+// stuckStore counts the status writes and, once stuck, holds each until
+// release is closed, which is a database that does not answer.
+type stuckStore struct {
+	store.Store
+	writes  atomic.Int64
+	stuck   atomic.Bool
+	release chan struct{}
+}
+
+type stuckObjects struct {
+	store.Objects
+	s *stuckStore
+}
+
+func (s *stuckStore) Objects() store.Objects { return stuckObjects{s.Store.Objects(), s} }
+
+func (o stuckObjects) PutStatus(ctx context.Context, kind, id string, observed any) error {
+	o.s.writes.Add(1)
+	if o.s.stuck.Load() {
+		<-o.s.release
+	}
+	return o.Objects.PutStatus(ctx, kind, id, observed)
+}
+
+// TestRequestsDoNotWaitForTheHealthStatus: the outcomes of requests on the
+// lease holder write nothing while the state stands, and neither they nor
+// the router's read of the view wait for a status write that hangs. A state
+// they move is published, with its event, by the job.
+func TestRequestsDoNotWaitForTheHealthStatus(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	p := h.provider(t, "openai", v1.DialectOpenAI, serveStub(t, &stub{pages: map[string]string{"": openaiList("gpt-5")}}), nil)
+	st := &stuckStore{Store: h.st, release: make(chan struct{})}
+	job := NewHealth(HealthOptions{Store: st, Clients: h.clients, Credentials: h.creds, Interval: time.Hour, Holder: "a", Logger: h.logger, Now: h.clock})
+	job.acquire(ctx)
+	job.Tick(ctx)
+	written := st.writes.Load()
+	for range 100 {
+		job.Observe(p.Status.ID, false)
+	}
+	if n := st.writes.Load() - written; n != 0 {
+		t.Errorf("100 successful requests wrote the status %d times", n)
+	}
+
+	written = st.writes.Load()
+	st.stuck.Store(true)
+	ticked := make(chan struct{})
+	go func() {
+		defer close(ticked)
+		job.Tick(ctx)
+	}()
+	waitUntil(t, "the probe's write", func() bool { return st.writes.Load() > written })
+	viewed := make(chan v1.HealthState, 1)
+	go func() {
+		for range 3 {
+			job.Observe(p.Status.ID, true)
+		}
+		viewed <- job.View(p.Status.ID)
+	}()
+	select {
+	case state := <-viewed:
+		if state != v1.HealthUnreachable {
+			t.Errorf("the view after three failures = %s", state)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("three requests and the view waited for the store")
+	}
+	st.stuck.Store(false)
+	close(st.release)
+	<-ticked
+	job.publishMoved(ctx)
+	if got := h.get(t, p.Status.ID).Status.Health; got.State != v1.HealthUnreachable || got.LastProbeAt.IsZero() {
+		t.Fatalf("published = %+v", got)
+	}
+	job.publishMoved(ctx)
+	if n := len(h.events(t, eventProviderUnreachable)); n != 1 {
+		t.Fatalf("%d provider.unreachable events, want 1", n)
+	}
+
+	// Run publishes what requests move between two ticks.
+	go job.Run(ctx)
+	state := func() v1.HealthState { return h.get(t, p.Status.ID).Status.Health.State }
+	waitUntil(t, "the first tick's probe", func() bool { return state() == v1.HealthHealthy })
+	for range 3 {
+		job.Observe(p.Status.ID, true)
+	}
+	waitUntil(t, "the state the requests moved", func() bool { return state() == v1.HealthUnreachable })
 }
 
 // TestMachineAndWorse hold the state machine and the order to the

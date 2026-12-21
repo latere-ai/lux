@@ -77,8 +77,15 @@ type HealthOptions struct {
 // and every Model's availability, and raises the two events once per
 // transition. On every replica it keeps its own view, which View
 // combines with the published state by taking the worse.
+//
+// The data plane calls Observe and View on every request, so mu guards the
+// maps alone and is never held across a store call. work is held by the
+// one goroutine that probes and writes, and never by a request.
 type Health struct {
 	o HealthOptions
+
+	work sync.Mutex
+	wake chan struct{} // a request moved the published state of a Provider
 
 	mu        sync.Mutex
 	held      bool
@@ -86,6 +93,7 @@ type Health struct {
 	published map[string]v1.HealthStatus // the stored status, by provider id
 	machines  map[string]*machine        // the holder's counters, by provider id
 	local     map[string]*machine        // this replica's own view, by provider id
+	moved     map[string]bool            // the Providers whose machine a request moved, by id
 }
 
 // NewHealth constructs the job; Run starts it.
@@ -105,7 +113,7 @@ func NewHealth(o HealthOptions) *Health {
 	if o.TunnelTTL <= 0 {
 		o.TunnelTTL = defaultTunnelTTL
 	}
-	h := &Health{o: o, providers: providers{}, published: map[string]v1.HealthStatus{}, machines: map[string]*machine{}, local: map[string]*machine{}}
+	h := &Health{o: o, providers: providers{}, published: map[string]v1.HealthStatus{}, machines: map[string]*machine{}, local: map[string]*machine{}, moved: map[string]bool{}, wake: make(chan struct{}, 1)}
 	if o.Metrics != nil {
 		o.Metrics.Gauge(MetricProviderHealth, providerHealthHelp, h.gauge)
 	}
@@ -145,8 +153,8 @@ func (h *Health) gauge() []metrics.LabeledValue {
 // defaultTunnelTTL is LUX_TUNNEL_REGISTRY_TTL's default (spec 013).
 const defaultTunnelTTL = 30 * time.Second
 
-// Run acquires and renews the lease, ticks on the interval, and releases
-// the lease when ctx ends.
+// Run acquires and renews the lease, ticks on the interval, publishes what
+// requests moved in between, and releases the lease when ctx ends.
 func (h *Health) Run(ctx context.Context) {
 	h.acquire(ctx)
 	h.Tick(ctx)
@@ -163,6 +171,8 @@ func (h *Health) Run(ctx context.Context) {
 			h.acquire(ctx)
 		case <-probe.C:
 			h.Tick(ctx)
+		case <-h.wake:
+			h.publishMoved(ctx)
 		}
 	}
 }
@@ -218,6 +228,8 @@ func (h *Health) Tick(ctx context.Context) {
 	if h.o.AfterTick != nil {
 		defer h.o.AfterTick(ctx)
 	}
+	h.work.Lock()
+	defer h.work.Unlock()
 	byRef, list, err := listProviders(ctx, h.o.Store)
 	if err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: reading the Providers", "err", err)
@@ -258,12 +270,13 @@ func (h *Health) Tick(ctx context.Context) {
 			failed, lastError := h.Probe(ctx, p)
 			h.mu.Lock()
 			h.observeLocal(p.Status.ID, failed)
+			h.mu.Unlock()
 			h.record(ctx, p, failed, lastError, true)
-			h.mu.Unlock()
+		case v1.HealthPassive:
+			// What a request moved and the store then refused.
+			h.publish(ctx, p, "", false)
 		case v1.HealthNone:
-			h.mu.Lock()
 			h.resetToUnknown(ctx, p)
-			h.mu.Unlock()
 		}
 	}
 	h.fillModels(ctx)
@@ -303,8 +316,10 @@ func (h *Health) Probe(ctx context.Context, p *v1.Provider) (failed bool, lastEr
 
 // Observe is the passive half: one data plane outcome toward a Provider,
 // failed for a transport error, a timeout, or a 5xx. It feeds this
-// replica's own view always and the published state when this replica
-// holds the lease and the Provider's mode is probe or passive.
+// replica's own view always and the holder's counter when this replica
+// holds the lease and the Provider's mode is probe or passive. It runs on
+// the request and writes nothing: a state it moves is left to Run, which
+// publishes it.
 func (h *Health) Observe(providerID string, failed bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -313,9 +328,38 @@ func (h *Health) Observe(providerID string, failed bool) {
 	if !h.held || p == nil || p.Spec.Health.Mode == v1.HealthNone {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), probeBudget)
-	defer cancel()
-	h.record(ctx, p, failed, "", false)
+	changed, err := h.machineFor(providerID).step(failed)
+	if err != nil {
+		h.o.Logger.Error("health: the table refused a step", "provider", providerID, "err", err)
+		return
+	}
+	if !changed {
+		return
+	}
+	h.moved[providerID] = true
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+// publishMoved publishes the state of every Provider a request moved since
+// the last call, when this replica still holds the lease.
+func (h *Health) publishMoved(ctx context.Context) {
+	h.work.Lock()
+	defer h.work.Unlock()
+	h.mu.Lock()
+	var moved []*v1.Provider
+	for id := range h.moved {
+		if p := h.providers[id]; h.held && p != nil {
+			moved = append(moved, p)
+		}
+	}
+	clear(h.moved)
+	h.mu.Unlock()
+	for _, p := range moved {
+		h.publish(ctx, p, "", false)
+	}
 }
 
 // observeLocal steps this replica's own view. The caller holds the lock.
@@ -355,36 +399,37 @@ func (h *Health) viewOf(providerID string) v1.HealthState {
 }
 
 // record is the holder's step: fold the outcome into the Provider's
-// counter, write status.health, and on a change of state refresh the
-// Models and raise the event. probed says a probe produced the outcome,
-// which stamps lastProbeAt and writes lastError; a passive outcome moves
-// the state and leaves the probe's detail alone. The caller holds the
-// lock.
+// counter and publish it. probed says a probe produced the outcome, which
+// stamps lastProbeAt and writes lastError; a passive outcome moves the
+// state and leaves the probe's detail alone. It reports whether the
+// published state changed. The caller holds work.
 func (h *Health) record(ctx context.Context, p *v1.Provider, failed bool, lastError string, probed bool) (changed bool) {
-	changed, err := h.machineFor(p.Status.ID).step(failed)
+	h.mu.Lock()
+	_, err := h.machineFor(p.Status.ID).step(failed)
+	h.mu.Unlock()
 	if err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: the table refused a step", "provider", p.Status.ID, "err", err)
 		return false
 	}
-	h.publish(ctx, p, changed, lastError, probed)
-	return changed
+	return h.publish(ctx, p, lastError, probed)
 }
 
 // recordUnreachable is the registry's verdict on a tunneled Provider
 // with no live session: Unreachable at once, without the probe counter,
-// published exactly as a counted transition is.
+// published exactly as a counted transition is. The caller holds work.
 func (h *Health) recordUnreachable(ctx context.Context, p *v1.Provider, lastError string) (changed bool) {
-	changed, err := h.machineFor(p.Status.ID).force(v1.HealthUnreachable)
+	h.mu.Lock()
+	_, err := h.machineFor(p.Status.ID).force(v1.HealthUnreachable)
+	h.mu.Unlock()
 	if err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: the table refused a step", "provider", p.Status.ID, "err", err)
 		return false
 	}
-	h.publish(ctx, p, changed, lastError, true)
-	return changed
+	return h.publish(ctx, p, lastError, true)
 }
 
 // machineFor is the holder's counter for a Provider, started at the
-// published state. The caller holds the lock.
+// published state. The caller holds mu.
 func (h *Health) machineFor(id string) *machine {
 	m := h.machines[id]
 	if m == nil {
@@ -394,16 +439,27 @@ func (h *Health) machineFor(id string) *machine {
 	return m
 }
 
-// publish writes status.health after the machine moved, and on a change
-// of state refreshes the Models and raises the event. The caller holds
-// the lock.
-func (h *Health) publish(ctx context.Context, p *v1.Provider, changed bool, lastError string, probed bool) {
+// publish brings status.health to the state of the Provider's machine:
+// written after every probe and otherwise only when the state differs from
+// the published one, in which case it also refreshes the Models and raises
+// the event. It reports whether the published state changed. The caller
+// holds work.
+func (h *Health) publish(ctx context.Context, p *v1.Provider, lastError string, probed bool) (changed bool) {
 	id := p.Status.ID
+	h.mu.Lock()
 	prev := h.published[id]
-	m := h.machines[id]
+	state := h.machineFor(id).state
+	h.mu.Unlock()
+	if !state.Valid() {
+		state = v1.HealthUnknown
+	}
+	changed = state != prev.State && (prev.State.Valid() || state != v1.HealthUnknown)
+	if !changed && !probed {
+		return false
+	}
 	now := h.o.Now().UTC()
 	next := prev
-	next.State = m.state
+	next.State = state
 	if probed {
 		next.LastProbeAt = now
 		next.LastError = lastError
@@ -413,11 +469,13 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, changed bool, last
 	}
 	if err := h.o.Store.Objects().PutStatus(ctx, v1.KindProvider, id, store.ProviderObserved{Health: &next}); err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: writing status.health", "provider", id, "state", next.State, "err", err)
-		return
+		return false
 	}
+	h.mu.Lock()
 	h.published[id] = next
+	h.mu.Unlock()
 	if !changed {
-		return
+		return false
 	}
 	h.o.Logger.InfoContext(ctx, "health: state changed", "provider", id, "name", p.Metadata.Name, "from", prev.State, "to", next.State, "lastError", next.LastError)
 	targets, err := refreshModels(ctx, h.o.Store, p, h.stateOf)
@@ -441,6 +499,7 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, changed bool, last
 	case v1.HealthDegraded, v1.HealthUnknown:
 		// Only reaching and leaving Unreachable raise an event.
 	}
+	return true
 }
 
 // tunnelTick is the registry's reading of a tunneled Provider on the
@@ -450,11 +509,10 @@ func (h *Health) publish(ctx context.Context, p *v1.Provider, changed bool, last
 // success first when the Provider was Unreachable or Unknown, because a
 // passive Provider that left selection would otherwise never observe
 // the success that brings it back, and a none-mode Provider has no
-// other signal than the row. live reports whether a row is live.
+// other signal than the row. live reports whether a row is live. The
+// caller holds work.
 func (h *Health) tunnelTick(ctx context.Context, p *v1.Provider) (live bool) {
 	row, err := h.o.Store.Tunnels().Get(ctx, p.Status.ID)
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		h.publishTunnel(ctx, p, nil)
@@ -466,7 +524,10 @@ func (h *Health) tunnelTick(ctx context.Context, p *v1.Provider) (live bool) {
 	}
 	h.publishTunnel(ctx, p, &row)
 	if p.Spec.Health.Mode != v1.HealthProbe {
-		switch h.machineFor(p.Status.ID).state {
+		h.mu.Lock()
+		state := h.machineFor(p.Status.ID).state
+		h.mu.Unlock()
+		switch state {
 		case v1.HealthUnknown, v1.HealthUnreachable:
 			h.record(ctx, p, false, "", true)
 		case v1.HealthHealthy, v1.HealthDegraded:
@@ -483,7 +544,7 @@ func (h *Health) tunnelTick(ctx context.Context, p *v1.Provider) (live bool) {
 // publishTunnel writes status.tunnel when it differs from what is
 // stored: Connected with the row's session, subject, agent, connect
 // time, and last heartbeat, or Disconnected since this tick, and reports
-// whether it wrote. The caller holds the lock.
+// whether it wrote. The caller holds work.
 func (h *Health) publishTunnel(ctx context.Context, p *v1.Provider, row *store.Tunnel) (wrote bool) {
 	now := h.o.Now().UTC()
 	next := v1.TunnelStatus{State: v1.TunnelDisconnected, Since: now}
@@ -525,10 +586,12 @@ func (h *Health) publishTunnel(ctx context.Context, p *v1.Provider, row *store.T
 
 // resetToUnknown writes Unknown once for a Provider whose mode is none
 // and whose stored state says otherwise, which is what turning the probe
-// off leaves behind. The caller holds the lock.
+// off leaves behind. The caller holds work.
 func (h *Health) resetToUnknown(ctx context.Context, p *v1.Provider) (changed bool) {
 	id := p.Status.ID
+	h.mu.Lock()
 	prev, stored := h.published[id]
+	h.mu.Unlock()
 	if !stored || !prev.State.Valid() || prev.State == v1.HealthUnknown {
 		return false
 	}
@@ -541,8 +604,10 @@ func (h *Health) resetToUnknown(ctx context.Context, p *v1.Provider) (changed bo
 		h.o.Logger.ErrorContext(ctx, "health: writing status.health", "provider", id, "state", next.State, "err", err)
 		return false
 	}
+	h.mu.Lock()
 	h.published[id] = next
 	delete(h.machines, id)
+	h.mu.Unlock()
 	if _, err := refreshModels(ctx, h.o.Store, p, h.stateOf); err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: refreshing the Models", "provider", id, "err", err)
 	}
@@ -550,9 +615,10 @@ func (h *Health) resetToUnknown(ctx context.Context, p *v1.Provider) (changed bo
 }
 
 // stateOf is the published state of the Provider a target names, by id
-// or by name, and Unknown for one this replica has not read. The caller
-// holds the lock.
+// or by name, and Unknown for one this replica has not read.
 func (h *Health) stateOf(ref string) v1.HealthState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	p := h.providers[ref]
 	if p == nil {
 		return v1.HealthUnknown
@@ -565,15 +631,14 @@ func (h *Health) stateOf(ref string) v1.HealthState {
 
 // fillModels writes the status of every Model that has none yet, a
 // Model declared or discovered since the last tick, so a door's model
-// list carries it before any Provider changes state.
+// list carries it before any Provider changes state. The caller holds
+// work.
 func (h *Health) fillModels(ctx context.Context) {
 	models, _, err := h.o.Store.Objects().List(ctx, v1.KindModel, store.Filter{}, store.Page{})
 	if err != nil {
 		h.o.Logger.ErrorContext(ctx, "health: reading the Models", "err", err)
 		return
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	for _, o := range models {
 		m, ok := o.(*v1.Model)
 		if !ok || m.Status.Available != nil {

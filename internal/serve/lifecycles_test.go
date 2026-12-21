@@ -99,8 +99,8 @@ func TestHealthWriters(t *testing.T) {
 		Move: func(key string, to v1.HealthState) error {
 			rec := recs.get(key)
 			ctx := context.Background()
-			rec.h.mu.Lock()
-			defer rec.h.mu.Unlock()
+			rec.h.work.Lock()
+			defer rec.h.work.Unlock()
 			switch to {
 			case v1.HealthHealthy:
 				return settle("success", rec.h.record(ctx, rec.p, false, "", true))
@@ -159,8 +159,8 @@ func TestTunnelWriters(t *testing.T) {
 	d := statemachinetest.Driver[v1.TunnelState]{
 		Enter: func(t *testing.T, phase v1.TunnelState) string {
 			return recs.enter(t, func(rec *healthRecord, _ store.Store) {
-				rec.h.mu.Lock()
-				defer rec.h.mu.Unlock()
+				rec.h.work.Lock()
+				defer rec.h.work.Unlock()
 				row := &store.Tunnel{ProviderID: rec.p.Status.ID, Session: "tun_1", ConnectedAt: connectedAt, ExpiresAt: connectedAt.Add(time.Minute)}
 				if phase == v1.TunnelDisconnected {
 					row = nil
@@ -172,8 +172,8 @@ func TestTunnelWriters(t *testing.T) {
 		},
 		Move: func(key string, to v1.TunnelState) error {
 			rec := recs.get(key)
-			rec.h.mu.Lock()
-			defer rec.h.mu.Unlock()
+			rec.h.work.Lock()
+			defer rec.h.work.Unlock()
 			var row *store.Tunnel
 			if to == v1.TunnelConnected {
 				row = &store.Tunnel{ProviderID: rec.p.Status.ID, Session: "tun_2", ConnectedAt: connectedAt, ExpiresAt: connectedAt.Add(time.Minute)}
