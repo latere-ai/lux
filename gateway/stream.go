@@ -112,23 +112,12 @@ func (c *call) streamPassthrough(ctx context.Context, t Target, resp *http.Respo
 		err = relayChunks(c.w, resp.Body, sn)
 	}
 	sn.Close()
-	c.tokens = c.streamTokens(sn)
+	usage, _ := sn.Usage()
+	c.tokens = c.tokensOf(usage)
 	if err != nil {
 		return c.endStream(c.streamFailure(ctx, err))
 	}
 	return nil
-}
-
-// streamTokens is the scanner's answer, or the estimate when the stream
-// carried no usage member; a count records zero tokens.
-func (c *call) streamTokens(sn *bridge.UsageScanner) Tokens {
-	if c.route.count() {
-		return Tokens{}
-	}
-	if u, ok := sn.Usage(); ok {
-		return tokensOf(u)
-	}
-	return c.estimatedTokens()
 }
 
 // endStream writes the door's one error frame after a stream failed past
@@ -180,7 +169,7 @@ func (c *call) streamTranslated(ctx context.Context, t Target, resp *http.Respon
 	} else {
 		usage, err = b.StreamResponse(c.w, body, opts)
 	}
-	c.tokens = tokensOf(usage)
+	c.tokens = c.tokensOf(usage)
 	if err != nil {
 		return c.endStream(c.bridgeFailure(ctx, err))
 	}

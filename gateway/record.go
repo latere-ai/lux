@@ -35,10 +35,17 @@ type Tokens struct {
 	Estimated   bool
 }
 
-// tokensOf is the record's block for a usage the bridge read off an
-// upstream: the same five counts, with Estimated false because the
-// upstream reported them.
-func tokensOf(u bridge.Usage) Tokens {
+// tokensOf is the record's block for what the bridge read off an answer:
+// the counts the upstream reported, or the estimate of the input when it
+// reported none, which a stream does that ended before its usage. A count
+// records zero tokens.
+func (c *call) tokensOf(u bridge.Usage) Tokens {
+	switch {
+	case c.route.count():
+		return Tokens{}
+	case !u.Reported:
+		return Tokens{Input: c.inputEstimate(), Estimated: true}
+	}
 	return Tokens{Input: u.Input, Output: u.Output, CachedInput: u.CachedInput, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning}
 }
 

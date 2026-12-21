@@ -17,6 +17,11 @@ refused before it is pushed.
   its thinking beside the answer, and only the answer was charged. Both are
   output now, as Google bills them, and the input that Gemini's own tools add
   is input.
+- **A translated request without a usage report is charged for its input.** Some
+  providers report none, and a stream can end before the report. Such a
+  request was recorded with zero tokens and cost nothing. It is now charged the
+  estimate of its input and marked `estimated`, as a request that is not
+  translated already was.
 - **A translated request asks for the reasoning its caller asked for, which
   can change its cost.** From `/openai` to an Anthropic Provider, the effort
   `none` was sent as `high` and now asks for the least, so it costs less, and

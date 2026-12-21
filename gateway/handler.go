@@ -614,13 +614,6 @@ func (c *call) writeJSON(status int, body []byte) {
 	_, _ = c.w.Write(body)
 }
 
-// estimatedTokens is the record's block when the upstream reported no
-// usage: the estimator over the request, and the body's length in bytes
-// divided by four when the door has no codec for the body.
-func (c *call) estimatedTokens() Tokens {
-	return Tokens{Input: c.inputEstimate(), Estimated: true}
-}
-
 // inputEstimate is the estimator's count of the request's input, read
 // in the route's dialect by bridge.CountTokensFor, so a Responses body
 // is read by the Responses codec and a Chat body by Chat's, and the

@@ -253,6 +253,91 @@ func TestClientDisconnectCancelsUpstream(t *testing.T) {
 	}
 }
 
+// The answers of an openai upstream that reports no usage.
+const (
+	noUsageAnswer = `{"id":"c1","object":"chat.completion","model":"gpt-4.1","choices":[{"index":0,"message":{"role":"assistant","content":"hi there"},"finish_reason":"stop"}]}`
+	noUsageStream = "data: {\"id\":\"c1\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi there\"}}]}\n\n" +
+		"data: {\"id\":\"c1\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+)
+
+// TestAnswerWithoutUsageIsEstimated: a request whose upstream reports no
+// usage is recorded and settled on the estimate, on a translated route as
+// on a passthrough, whole and streamed.
+func TestAnswerWithoutUsageIsEstimated(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		body func(model string, stream bool) string
+	}{
+		{"/openai/v1/chat/completions", chatBody},
+		{"/anthropic/v1/messages", messagesBody},
+	} {
+		for _, stream := range []bool{false, true} {
+			w := newWorld(t)
+			w.openai.respondJSON(200, noUsageAnswer)
+			if stream {
+				w.openai.respondSSE(strings.SplitAfter(noUsageStream, "\n\n")...)
+			}
+			if rec := w.post(tc.path, tc.body("gpt", stream)); rec.Code != 200 {
+				t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
+			}
+			got := w.recorder.last(t).Tokens
+			if !got.Estimated || got.Input <= 0 || got.Input != w.limiter.last().InputTokens {
+				t.Errorf("%s, stream %v: %+v, want the %d reserved input tokens", tc.path, stream, got, w.limiter.last().InputTokens)
+			}
+			if settled := w.limiter.lease.settled; len(settled) != 1 || settled[0] != got {
+				t.Errorf("%s, stream %v: settled on %+v, recorded %+v", tc.path, stream, settled, got)
+			}
+		}
+	}
+}
+
+// TestDisconnectBeforeTheUsage: a caller that reads the answer and goes
+// away before the stream reports its usage is recorded and settled on the
+// estimate, on a translated route as on a passthrough.
+func TestDisconnectBeforeTheUsage(t *testing.T) {
+	const words = 50
+	for _, tc := range []struct{ path, body string }{
+		{"/openai/v1/chat/completions", chatBody("gpt", true)},
+		{"/anthropic/v1/messages", messagesBody("gpt", true)},
+	} {
+		w := newWorld(t)
+		w.openai.respond(func(rw http.ResponseWriter, r *http.Request) {
+			rw.Header().Set("Content-Type", "text/event-stream")
+			for range words {
+				_, _ = io.WriteString(rw, "data: {\"id\":\"c1\",\"model\":\"gpt-4.1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"word \"}}]}\n\n")
+			}
+			_ = http.NewResponseController(rw).Flush()
+			<-r.Context().Done()
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		pr, pw := io.Pipe()
+		rec := &pipeRecorder{ResponseRecorder: httptest.NewRecorder(), w: pw}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			w.h.ServeHTTP(rec, w.request(http.MethodPost, tc.path, tc.body).WithContext(ctx))
+		}()
+		var seen strings.Builder
+		for buf := make([]byte, 4096); strings.Count(seen.String(), "word ") < words; {
+			n, err := pr.Read(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen.Write(buf[:n])
+		}
+		cancel()
+		go func() { _, _ = io.Copy(io.Discard, pr) }()
+		<-done
+		got := w.recorder.last(t)
+		if got.Error != ClientClosed || !got.Tokens.Estimated || got.Tokens.Input <= 0 || got.Tokens.Input != w.limiter.last().InputTokens {
+			t.Errorf("%s: %s %+v, want the %d reserved input tokens", tc.path, got.Error, got.Tokens, w.limiter.last().InputTokens)
+		}
+		if settled := w.limiter.lease.settled; len(settled) != 1 || settled[0] != got.Tokens {
+			t.Errorf("%s: settled on %+v, recorded %+v", tc.path, settled, got.Tokens)
+		}
+	}
+}
+
 // pipeRecorder streams what the handler writes into a pipe, so a test can
 // read the first bytes while the handler is still writing.
 type pipeRecorder struct {

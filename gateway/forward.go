@@ -584,11 +584,8 @@ func (c *call) respondWhole(ctx context.Context, t Target, m mode, resp *http.Re
 		if t.Model != c.model.Metadata.Name && c.door != v1.DialectGemini {
 			body = bridge.SetModel(body, c.model.Metadata.Name)
 		}
-		if u, ok := bridge.UsageOf(wireOf(td), body); ok {
-			c.tokens = tokensOf(u)
-		} else {
-			c.tokens = c.estimatedTokens()
-		}
+		usage, _ := bridge.UsageOf(wireOf(td), body)
+		c.tokens = c.tokensOf(usage)
 	case m == modeTranslate:
 		b, f := c.bridgeFor(ctx, t)
 		if f != nil {
@@ -599,7 +596,7 @@ func (c *call) respondWhole(ctx context.Context, t Target, m mode, resp *http.Re
 			return c.bridgeFailure(ctx, err)
 		}
 		body = out
-		c.tokens = tokensOf(usage)
+		c.tokens = c.tokensOf(usage)
 		c.w.Header().Set("Content-Type", "application/json")
 	case m == modeEstimate:
 	}
