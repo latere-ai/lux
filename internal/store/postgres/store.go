@@ -266,9 +266,24 @@ func (s *Store) write(ctx context.Context, fn func(q pgx.Tx) error) (err error) 
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("committing: %w", err)
+		return fmt.Errorf("committing: %w", unconfirmed(err))
 	}
 	return nil
+}
+
+// unconfirmed says of a write's error, when it is so, that the write may
+// stand: the statement was sent, and the connection broke or the context
+// ended before the server answered. A caller that adds and tries again adds
+// twice then. An error of the server's own, and one before anything was
+// sent, is returned as it is.
+func unconfirmed(err error) error {
+	if _, ok := errors.AsType[*pgconn.PgError](err); ok || pgconn.SafeToRetry(err) || errors.Is(err, pgx.ErrTxCommitRollback) {
+		return err
+	}
+	if _, ok := errors.AsType[*pgconn.ConnectError](err); ok {
+		return err
+	}
+	return fmt.Errorf("the database did not answer, and the write may stand: %w", err)
 }
 
 // Objects implements store.Store.

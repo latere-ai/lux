@@ -338,6 +338,13 @@ here and is that spec's to place.
 |---|---|---|
 | `LUX_METERING_FLUSH` | `1s` | at least `100ms`, at most `1m`; the flush interval of every spend counter, through the Limiter, and of the aggregates, through the Recorder, each a loop `luxd serve` starts with its jobs and flushes once more at stop; listed with its owner in [[002-repository-scaffold]]'s table |
 
+A flush the store refuses keeps its deltas for the next one. A flush the
+store applied and could not answer, because the connection broke or the
+process was ending, looks the same to the replica, which adds those
+deltas again: one flush's requests, tokens, and cost are then counted
+twice, in the counters or in the hourly rows. The logged error says when
+that may have happened, since the store alone knows.
+
 ### The usage API
 
 Every aggregate this API answers is read through `Store.Usage()`, the

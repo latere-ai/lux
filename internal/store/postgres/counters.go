@@ -31,7 +31,7 @@ func (c counters) Add(ctx context.Context, key string, delta int64, expiresAt ti
 			RETURNING value`, key, delta, nullTime(expiresAt)).Scan(&total)
 	})
 	if err != nil {
-		return 0, fmt.Errorf("postgres: Counters.Add: %w", err)
+		return 0, fmt.Errorf("postgres: Counters.Add: %w", unconfirmed(err))
 	}
 	return total, nil
 }

@@ -258,7 +258,11 @@ func generationSeconds(m metering.Record) float64 {
 
 // Flush upserts this replica's hourly deltas through Store.Usage() and
 // notes the time. A store that cannot answer keeps the deltas for the
-// next flush and is returned, and the lag gauge keeps growing.
+// next flush and is returned, and the lag gauge keeps growing. When the
+// connection breaks after the store took the rows and before it said so,
+// that is the same error, and the requests, tokens, and cost of this one
+// flush are counted twice; the error Run logs says that the write may
+// stand.
 func (r *Recorder) Flush(ctx context.Context) error {
 	r.mu.Lock()
 	batch := make([]metering.Aggregate, 0, len(r.rows))
