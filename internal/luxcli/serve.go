@@ -9,6 +9,7 @@ import (
 	"flag"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -165,10 +166,12 @@ func (a *app) sessionLogger() *slog.Logger {
 // 1 with that reason's sentence. draining reconnects at once and
 // token_expired reconnects once with whatever the token file holds
 // now; every other end of a session, a broken stream or a gateway that
-// cannot be dialed, waits out the backoff and connects again.
+// cannot be dialed or is not ready yet, waits out the backoff and connects
+// again. The first connect's refusal is final whatever it says, because it
+// answers the person who started the command.
 func (a *app) attach(opts agent.Options, refreshable bool) error {
 	delay, expired := backoffMin, 0
-	for {
+	for first := true; ; first = false {
 		started := time.Now()
 		err := agent.Run(a.ctx, opts)
 		select {
@@ -185,7 +188,9 @@ func (a *app) attach(opts agent.Options, refreshable bool) error {
 		case err == nil:
 			return nil
 		case errors.As(err, &refused):
-			return refusedFailure(refused)
+			if first || !notReady(refused.Status) {
+				return refusedFailure(refused)
+			}
 		case errors.As(err, &closed):
 			switch {
 			case closed.Reason == agent.ReasonDraining:
@@ -213,6 +218,17 @@ func (a *app) attach(opts agent.Options, refreshable bool) error {
 		}
 		delay, expired = min(2*delay, backoffMax), 0
 	}
+}
+
+// notReady reports whether a refusal is of a gateway that is starting,
+// stopping, or busy, or of the proxy before one, rather than of this
+// session.
+func notReady(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 // pause waits out one backoff, reporting false when the context ended

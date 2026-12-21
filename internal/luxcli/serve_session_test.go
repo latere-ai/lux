@@ -331,6 +331,43 @@ func TestServeReconnects(t *testing.T) {
 	waitFor(t, "the session to go with the command", func() bool { return g.sessions() == 0 })
 }
 
+// TestServeWaitsForAGatewayThatIsNotReady: a reconnect that meets a proxy
+// without a backend, or a replica that is not ready, is tried again, and
+// the same answer to the first connect ends the command.
+func TestServeWaitsForAGatewayThatIsNotReady(t *testing.T) {
+	shortBackoff(t)
+	rt := newFakeRuntime(t)
+	ends := func(reason string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"type":"ready","session":"tun_1","ttl":"30s","carriers":1}`+"\n"+`{"type":"close","reason":"`+reason+`"}`+"\n")
+		}
+	}
+	status := func(code int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no backend", code) }
+	}
+	for name, tc := range map[string]struct {
+		answers []http.HandlerFunc
+		code    string
+	}{
+		"after a session": {[]http.HandlerFunc{ends(agent.ReasonDraining), status(502), status(503), status(504), status(429), ends(agent.ReasonSuperseded)}, agent.ReasonSuperseded},
+		"at the start":    {[]http.HandlerFunc{status(503)}, codeUnreadable},
+		"a refusal":       {[]http.HandlerFunc{ends(agent.ReasonDraining), status(403)}, codeUnreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newServeFake(t)
+			var connects atomic.Int64
+			f.session = func(w http.ResponseWriter, r *http.Request) {
+				tc.answers[min(int(connects.Add(1)), len(tc.answers))-1](w, r)
+			}
+			r := run(t, map[string]string{EnvURL: f.srv.URL, EnvToken: canaryToken}, serveArgs(rt, "laptop", "-v", "-no-apply")...)
+			if r.code != ExitRefused || !strings.Contains(r.stderr, tc.code) || int(connects.Load()) != len(tc.answers) {
+				t.Fatalf("exit %d after %d connects, want %d\n%s", r.code, connects.Load(), len(tc.answers), r.stderr)
+			}
+		})
+	}
+}
+
 // TestServeExitsOnACloseReason is spec 014's close-reason table:
 // superseded, provider_deleted, and token_expired each end the command
 // with exit 1 and that reason's own sentence, token_expired after one

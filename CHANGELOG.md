@@ -35,6 +35,9 @@ refused before it is pushed.
   same for a Provider and a Model. One of the two is now refused: the Key or
   Model with `not_found`, or the delete with `budget_in_use` or
   `provider_in_use`.
+- **`lux serve` stays up while the gateway is rolled out.** A reconnect that met
+  a 502, 503, 504 or 429 ended the command. It now waits and connects again. The
+  same answer to the first connect still ends it.
 - **`lux serve` notices a gateway that is gone.** When the network changed or a
   gateway stopped without closing the connection, the command waited for
   minutes while the Provider was already unreachable. It now connects again

@@ -511,13 +511,11 @@ carried in the Design above:
   one code to one fixed sentence: `superseded`, `provider_deleted`,
   `token_expired`, and one sentence for a reason a newer gateway sent
   and this command does not know.
-- A refused connect is terminal whatever the status, not only
-  `forbidden`. The spec's reconnect holds "while the gateway is
-  reachable and the token verifies", and a refusal says one of those
-  is false; a gateway that cannot be dialed at all is the reconnect's
-  case. So a 503 met at the connect during a restart is exit 1 rather
-  than a wait, and an installation that wants it waited out restarts
-  the command.
+- A refusal of the first connect is terminal whatever the status, not
+  only `forbidden`: it answers the person who started the command. After
+  that a 502, 503, 504, or 429 is a gateway that is not ready, as a
+  rollout leaves it for a moment, and waits out the backoff like one that
+  cannot be dialed; every other refusal stays terminal.
 - `lux serve` prints the applied Provider on stdout, which the spec
   did not say, and its session's lines on stderr through a log
   handler, at warning normally and at info under `-v`. Without that a
