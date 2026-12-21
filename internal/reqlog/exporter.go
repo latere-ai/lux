@@ -40,8 +40,10 @@ const (
 	// MetricDropped is spec 019's counter: records dropped from the ring
 	// because the bucket did not keep up.
 	MetricDropped = "lux_requestlog_dropped_total"
-	// DrainTimeout bounds the final flush at stop.
-	DrainTimeout = 30 * time.Second
+	// DrainTimeout bounds the final flush at stop, which starts once the
+	// listeners have drained: with the drain's 63 seconds it stays inside
+	// a termination grace period of 90.
+	DrainTimeout = 20 * time.Second
 	// warnEvery spaces the WARN lines about drops.
 	warnEvery = time.Minute
 )

@@ -8,12 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"latere.ai/x/pkg/authkit/issuertest"
+	"latere.ai/x/pkg/authz/stub"
 	"latere.ai/x/pkg/s3/s3test"
 
 	"latere.ai/x/lux/internal/events"
@@ -122,4 +124,86 @@ func TestServeArchivesTheRequestLog(t *testing.T) {
 	defer plain.stop()
 	waitFor(t, plain.out, "luxd: request log: not archived; GET /v1/requests reads this replica's memory")
 	waitFor(t, plain.out, "luxd: events: off; set LUX_EVENTS_URL and LUX_EVENTS_SECRET to deliver them")
+}
+
+// TestStopKeepsTheRequestsItDrains: a request that is still at its Provider
+// when the stop signal arrives is answered inside the drain, and its record
+// is written before the process exits, with the tokens the Provider
+// reported.
+func TestStopKeepsTheRequestsItDrains(t *testing.T) {
+	arrived, release := make(chan struct{}), make(chan struct{})
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(arrived)
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"c","object":"chat.completion","created":1,"model":"gpt-4.1","choices":[{"index":0,"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":30000}}`)
+	}))
+	defer provider.Close()
+	iss := issuertest.New(t, issuertest.WithDefaultAudience("lux"))
+	authorizer := stub.New(t)
+	bucket := s3test.New(t, "archive")
+	srv := startServe(t, map[string]string{
+		"LUX_OIDC_ISSUERS": iss.URL(), "LUX_AUTHORIZER_URL": authorizer.URL(), "LUX_AUTHORIZER_TOKEN": authorizer.Token(),
+		"LUX_UPSTREAM_ALLOW_PRIVATE": "1",
+		"LUX_REQUESTLOG_EXPORTER":    "s3", "LUX_S3_ENDPOINT": bucket.URL(), "LUX_S3_BUCKET": "archive",
+		"LUX_S3_ACCESS_KEY": s3test.Key, "LUX_S3_SECRET_KEY": s3test.Secret,
+	})
+	put := func(path, body string) string {
+		t.Helper()
+		resp, out := do(t, http.MethodPut, srv.publicURL+path, body, "Authorization", "Bearer "+iss.Mint(issuertest.Claims{Sub: "alice"}))
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("PUT %s: %d %s", path, resp.StatusCode, out)
+		}
+		return out
+	}
+	put("/v1/providers/oai", `{"spec": {"dialect": "openai", "baseURL": "`+provider.URL+`/v1", "credential": {"value": "x-secret"}, "discovery": {"mode": "none"}, "health": {"mode": "none"}}}`)
+	put("/v1/models/gpt", `{"spec": {"targets": [{"provider": "oai", "model": "gpt-4.1"}]}}`)
+	var key struct {
+		Status struct {
+			Value string `json:"value"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(put("/v1/keys/k", `{"spec": {"models": ["*"]}}`)), &key); err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan int, 1)
+	go func() {
+		resp, _ := do(t, http.MethodPost, srv.publicURL+"/openai/v1/chat/completions", `{"model":"gpt","messages":[{"role":"user","content":"hi"}]}`, "Authorization", "Bearer "+key.Status.Value)
+		answered <- resp.StatusCode
+	}()
+	<-arrived
+	stopped := make(chan int, 1)
+	go func() { stopped <- srv.stop() }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if resp, _ := do(t, http.MethodGet, srv.publicURL+"/readyz", ""); resp.StatusCode == http.StatusServiceUnavailable {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the stop never began")
+		}
+	}
+	// A job that ends with the signal has ended by now.
+	time.Sleep(200 * time.Millisecond)
+	close(release)
+	if code := <-answered; code != http.StatusOK {
+		t.Fatalf("the caller got %d", code)
+	}
+	if code := <-stopped; code != 0 {
+		t.Fatalf("exit %d; stderr:\n%s", code, srv.errOut.String())
+	}
+	var tokens []int64
+	for _, k := range bucket.Keys() {
+		data, _ := bucket.Get(k)
+		for line := range strings.Lines(string(data)) {
+			var rec metering.Record
+			if err := json.Unmarshal([]byte(line), &rec); err != nil {
+				t.Fatalf("%v in %q", err, line)
+			}
+			tokens = append(tokens, rec.Tokens.Output)
+		}
+	}
+	if !slices.Equal(tokens, []int64{30000}) {
+		t.Fatalf("output tokens of the archived records = %v, want the one request's 30000; stderr:\n%s", tokens, srv.errOut.String())
+	}
 }

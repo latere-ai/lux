@@ -116,8 +116,9 @@ provider that fails its health probe takes its targets out of rotation
 can still route to another target is still serving. Shutdown on
 `SIGTERM` or `SIGINT`: readiness answers 503 at once, the process waits
 a 3 second drain delay, then closes the HTTP servers with a 60 second
-grace period so an in-flight stream finishes, then writes the usage
-deltas it still holds. A Deployment sets
+grace period so an in-flight stream finishes, then stops its jobs, each
+of which writes what it still holds: the usage rows, the spend deltas
+and the request log. A Deployment sets
 `terminationGracePeriodSeconds` 90.
 
 `luxd -version` prints `luxd <version> (<commit>, <date>)` and exits 0;
@@ -261,6 +262,7 @@ two owners.
 | Every unset variable takes its default, a blank value is unset, and both listeners may ask for port 0 | `TestLoadAppliesEveryDefault`, `TestLoadReadsEveryVariable`, `TestLoadTreatsBlankAsUnset`, `TestLoadAllowsPortZeroOnBothListeners`, `TestLoadRefusesOneSocketForBothListeners` | passing |
 | Both listeners answer `/livez`, `/readyz`, `/version`; the public one answers `/` and not `/metrics`; a stop returns 0 | `TestServeAnswersTheProbesOnBothListenersAndStopsCleanly` | passing |
 | Readiness fails once draining begins, and the drain wait ends with the process context | `TestReadinessFailsOnceDrainingBegins`, `TestSleepCtxReturnsEarlyWhenTheContextEnds` | passing |
+| A request answered inside the drain is recorded before the process exits | `TestStopKeepsTheRequestsItDrains` | passing |
 | An occupied address is a start-up failure with the variable named | `TestOccupiedAddressExitsOne` | passing |
 | The build identity carries every field and marks a development build | `TestStringCarriesEveryField`, `TestDefaultsMarkADevelopmentBuild` | passing |
 | Every package clears 90% coverage, `internal/config` 100%, and every gate passes locally | `go tool lateregate` | passing, 14 gates |

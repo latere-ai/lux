@@ -17,6 +17,10 @@ refused before it is pushed.
   next good probe now brings it back on every replica. A Provider under
   `health.mode: passive` or `none` is left to its circuit, which tries it again
   after 30 seconds.
+- **A request that finishes while `luxd` stops is metered and logged.** The
+  usage rows, the spend counters and the request log were written for the last
+  time when the stop signal arrived, and a request answered in the minute of
+  draining after it was in none of them.
 
 ## v0.25.1 - 2026-12-12
 

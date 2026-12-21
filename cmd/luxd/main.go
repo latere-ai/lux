@@ -292,7 +292,10 @@ func serveCmd(ctx context.Context, args []string, getenv config.Getenv, stdout, 
 	jobCredentials := serve.FederatedCredentials{Base: credentials, Tokens: exchanger}
 	discovery = serve.NewDiscovery(serve.DiscoveryOptions{Store: st, Clients: clientSource, Credentials: jobCredentials, Interval: cfg.DiscoveryInterval, Logger: logger})
 	healthJob = serve.NewHealth(serve.HealthOptions{Store: st, Clients: clientSource, Credentials: jobCredentials, Interval: cfg.HealthInterval, TunnelTTL: cfg.TunnelRegistryTTL, Metrics: reg, Logger: logger, AfterTick: catalog.ReloadModels})
-	jobsCtx, stopJobs := context.WithCancel(ctx)
+	// The jobs outlive the stop signal: a request the drain lets finish is
+	// metered and logged after it, and each job writes what it holds when
+	// stopJobs ends it.
+	jobsCtx, stopJobs := context.WithCancel(context.WithoutCancel(ctx))
 	var jobs sync.WaitGroup
 	jobs.Go(func() { discovery.Run(jobsCtx) })
 	jobs.Go(func() { healthJob.Run(jobsCtx) })
