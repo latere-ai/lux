@@ -8,6 +8,23 @@ refused before it is pushed.
 
 ### Changed
 
+- **Callers of the Responses API pay for what they use, which is more than
+  before.** The usage of `POST /openai/v1/responses` on an OpenAI Provider was
+  not read, so a request was charged an estimate of its input and nothing for
+  its output. It is now charged the tokens the provider reports, and the
+  limits and Budgets of a Key count the same.
+- **Callers of Gemini Models that think pay for the thinking.** Gemini reports
+  its thinking beside the answer, and only the answer was charged. Both are
+  output now, as Google bills them, and the input that Gemini's own tools add
+  is input.
+- **A translated request asks for the reasoning its caller asked for, which
+  can change its cost.** From `/openai` to an Anthropic Provider, the effort
+  `none` was sent as `high` and now asks for the least, so it costs less, and
+  `max` was sent as `high` and is now `max`, so it costs more. An effort the
+  provider does not know leaves the choice to the Model, and `Lux-Loss` names
+  it. From `/anthropic` to an OpenAI Provider, adaptive thinking without an
+  effort was sent as `low` and now leaves the choice to the Model, which can
+  cost more or less.
 - **A usage rule that drops `key` must drop `labels` too.** Labels belong to the
   Key, so a monthly row without its Key kept the labels of one Key for the usage
   of several. `luxd` does not start with such a rule in `LUX_USAGE_RETENTION`.
@@ -16,6 +33,18 @@ refused before it is pushed.
 
 ### Fixed
 
+- **A stream of the Responses API names the Model the caller asked for.** Its
+  frames carried the provider's own name for it.
+- **A model's refusal reaches a caller of another dialect.** A streamed refusal
+  arrived as an empty, complete answer. Its words are now text, and the stop
+  reason is `refusal`.
+- **A translated stream that the provider ends early ends with an error.** The
+  caller was told that the answer was complete.
+- **A translated stream goes on past a tool that Anthropic runs itself, and
+  past redacted thinking.** Both ended the stream.
+- **A slow or unreachable issuer no longer holds up `/v1`.** Once the keys
+  held for an issuer were due for a refresh, every request waited for it. One
+  now waits and the others use the keys at hand.
 - **A manifest is held to 65536 values.** A YAML or JSON manifest that expands
   past that many values, aliases included, is refused as `invalid_field` at
   the field that crosses the limit.

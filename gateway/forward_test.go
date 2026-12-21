@@ -281,6 +281,56 @@ func TestDialectBridging(t *testing.T) {
 	}
 }
 
+// responsesAnswer is a Responses API answer of 6000 tokens: 900 of the
+// prompt and 100 of its cache, and 5000 of output, 4000 of them reasoning.
+const responsesAnswer = `{"id":"resp_1","object":"response","status":"completed","model":"gpt-4.1","output":[],"usage":{"input_tokens":1000,"input_tokens_details":{"cached_tokens":100},"output_tokens":5000,"output_tokens_details":{"reasoning_tokens":4000},"total_tokens":6000}}`
+
+// TestResponsesUsageIsRecorded: the usage of a Responses API answer is
+// the record's and what the lease settles on, whole and from the frame
+// that ends a stream, whose response names the Model as every frame does.
+func TestResponsesUsageIsRecorded(t *testing.T) {
+	want := Tokens{Input: 900, Output: 5000, CachedInput: 100, Reasoning: 4000}
+	w := newWorld(t)
+	w.openai.respondJSON(200, responsesAnswer)
+	w.post("/openai/v1/responses", `{"model":"gpt","input":"hi"}`)
+	if got := w.recorder.last(t).Tokens; got != want {
+		t.Errorf("whole: %+v", got)
+	}
+	w.openai.respondSSE(
+		"event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"model\":\"gpt-4.1\",\"usage\":null}}\n\n",
+		"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":"+responsesAnswer+"}\n\n",
+	)
+	rec := w.post("/openai/v1/responses", `{"model":"gpt","input":"hi","stream":true}`)
+	if got := w.recorder.last(t).Tokens; got != want {
+		t.Errorf("streamed: %+v", got)
+	}
+	if got := w.limiter.lease.settled; len(got) != 2 || got[0] != want || got[1] != want {
+		t.Errorf("settled on %+v", got)
+	}
+	if out := rec.Body.String(); strings.Contains(out, "gpt-4.1") || strings.Count(out, `"model":"gpt"`) != 2 {
+		t.Errorf("the frames name the upstream's model: %s", out)
+	}
+}
+
+// TestGeminiThinkingIsOutput: Gemini reports its thinking beside the
+// candidates and its own tools' input beside the prompt, and both are
+// tokens it bills, so Output and Input hold them.
+func TestGeminiThinkingIsOutput(t *testing.T) {
+	const usage = `"usageMetadata":{"promptTokenCount":8,"toolUsePromptTokenCount":30,"candidatesTokenCount":10,"thoughtsTokenCount":1380,"totalTokenCount":1428}`
+	want := Tokens{Input: 38, Output: 1390, Reasoning: 1380}
+	w := newWorld(t)
+	w.gemini.respondJSON(200, `{"candidates":[],`+usage+`}`)
+	w.post("/gemini/v1beta/models/gemini:generateContent", geminiBody)
+	if got := w.recorder.last(t).Tokens; got != want {
+		t.Errorf("whole: %+v", got)
+	}
+	w.gemini.respondSSE("data: {\"candidates\":[]}\n\n", "data: {"+usage+"}\n\n")
+	w.post("/gemini/v1beta/models/gemini:streamGenerateContent?alt=sse", geminiBody)
+	if got := w.recorder.last(t).Tokens; got != want {
+		t.Errorf("streamed: %+v", got)
+	}
+}
+
 // TestOpenAITargetRoute: a translated request toward an openai target in
 // the reasoning family arrives on /responses with max_completion_tokens,
 // and one toward any other name on /chat/completions with max_tokens; a

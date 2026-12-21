@@ -135,9 +135,10 @@ gateway reads the same members through `bridge.UsageOf` and
 
 | Dialect | Input | Output | Cached input | Cache write |
 |---|---|---|---|---|
-| `openai` | `usage.prompt_tokens` less `usage.prompt_tokens_details.cached_tokens` | `usage.completion_tokens` | `usage.prompt_tokens_details.cached_tokens` | none |
+| `openai`, Chat Completions | `usage.prompt_tokens` less the two cache counts | `usage.completion_tokens` | `usage.prompt_tokens_details.cached_tokens` | `usage.prompt_tokens_details.cache_write_tokens`, OpenRouter's |
+| `openai`, Responses | `usage.input_tokens` less the two cache counts; on a stream, inside the last frame's `response` | `usage.output_tokens` | `usage.input_tokens_details.cached_tokens` | `usage.input_tokens_details.cache_write_tokens`, OpenRouter's |
 | `anthropic` | `usage.input_tokens` | `usage.output_tokens` | `usage.cache_read_input_tokens` | `usage.cache_creation_input_tokens` |
-| `gemini` | `usageMetadata.promptTokenCount` less `usageMetadata.cachedContentTokenCount` | `usageMetadata.candidatesTokenCount` | `usageMetadata.cachedContentTokenCount` | none |
+| `gemini` | `usageMetadata.promptTokenCount` less `usageMetadata.cachedContentTokenCount`, plus `usageMetadata.toolUsePromptTokenCount` | `usageMetadata.candidatesTokenCount` plus `usageMetadata.thoughtsTokenCount` | `usageMetadata.cachedContentTokenCount` | none |
 | `lux` | the `ir.Usage` members by name | | | |
 
 `tokens.input` is the count billed at the input price and excludes
@@ -147,9 +148,10 @@ the subtraction above, floored at zero, is the one place that
 difference is handled; `llmdialect`'s `openaichat` and `openairesp`
 codecs apply the same floored subtraction when they fill
 `ir.Usage.InputTokens` on a translated route, so the two paths agree.
-`tokens.reasoning` is `ir.Usage.ReasoningTokens`, which the upstream
-reports inside its output count, and is carried for reporting only; it
-is not a term in the cost.
+`tokens.reasoning` is `ir.Usage.ReasoningTokens`, which `tokens.output`
+counts already, and is carried for reporting only; it is not a term in
+the cost. Gemini alone reports its thinking beside the output, and the
+table adds it.
 
 When the upstream reports nothing, `tokens.input` is
 `llmdialect/bridge.CountTokensFor` over the request in the route's

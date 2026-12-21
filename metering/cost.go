@@ -11,8 +11,8 @@ import v1 "latere.ai/x/lux/manifest/v1"
 // point. There is one rounding, half up, over the whole sum: rounding
 // each term would let a price change of zero move a bill. A nil p is
 // an unpriced Model and answers 0 and false; a price the Pricing does
-// not name is 0, and Reasoning is not a term, because the upstream
-// reports it inside Output already.
+// not name is 0, and Reasoning is not a term, because Output counts it
+// already.
 func Cost(t Tokens, p *v1.Pricing) (v1.Money, bool) {
 	if p == nil {
 		return 0, false
