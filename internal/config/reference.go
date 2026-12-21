@@ -494,15 +494,3 @@ func EnvExample() string {
 	}
 	return b.String()
 }
-
-// referenceNames is every variable name in referenceGroups, the set the
-// reference documents.
-func referenceNames() []string {
-	var out []string
-	for _, g := range referenceGroups {
-		for _, v := range g.vars {
-			out = append(out, v.name)
-		}
-	}
-	return out
-}

@@ -127,7 +127,7 @@ func encode(obj v1.Object) (*encoded, error) {
 	case *v1.Key:
 		delete(e.status, "value")
 	}
-	e.spec = `{"metadata":` + rawOr(doc.Metadata, "{}") + `,"spec":` + rawOr(doc.Spec, "{}") + `}`
+	e.spec = `{"metadata":` + rawObject(doc.Metadata) + `,"spec":` + rawObject(doc.Spec) + `}`
 	return e, nil
 }
 
@@ -155,10 +155,10 @@ func (e *encoded) stamp(id string, version int64, createdAt, updatedAt time.Time
 	return string(b), nil
 }
 
-// rawOr is a raw message, or def when it is empty.
-func rawOr(m jsontext.Value, def string) string {
+// rawObject is a raw message, or the empty object when it is empty.
+func rawObject(m jsontext.Value) string {
 	if len(m) == 0 {
-		return def
+		return "{}"
 	}
 	return string(m)
 }
@@ -177,7 +177,7 @@ func decode(kind string, spec, status []byte) (v1.Object, error) {
 	if err := json.Unmarshal(spec, &parts); err != nil {
 		return nil, fmt.Errorf("postgres: decoding a stored %s: %w", kind, err)
 	}
-	doc := `{"metadata":` + rawOr(parts.Metadata, "{}") + `,"spec":` + rawOr(parts.Spec, "{}") + `,"status":` + rawOr(status, "{}") + `}`
+	doc := `{"metadata":` + rawObject(parts.Metadata) + `,"spec":` + rawObject(parts.Spec) + `,"status":` + rawObject(status) + `}`
 	if err := json.Unmarshal([]byte(doc), obj); err != nil {
 		return nil, fmt.Errorf("postgres: decoding a stored %s: %w", kind, err)
 	}

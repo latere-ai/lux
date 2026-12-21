@@ -207,15 +207,15 @@ func openAPIDocument() ordered {
 	paths = append(paths,
 		member{"/v1/usage", obj("get", operation("readUsage", "Aggregate usage", "Usage aggregated over a range, grouped by at most three dimensions and bucketed by an interval; unpaged, and no row sums two currencies. A filter outside the authorizer's own is an empty items.", authorizer.ActionUsageRead,
 			[]any{ref("parameters", "from"), ref("parameters", "to"), ref("parameters", "by"), ref("parameters", "interval"), ref("parameters", "usageKey"), ref("parameters", "usageModel"), ref("parameters", "usageProvider"), ref("parameters", "usageOwner"), ref("parameters", "usageLabel")},
-			nil, response("200", "The rows.", "UsageList")))},
+			nil, response("The rows.", "UsageList")))},
 		member{"/v1/usage/redact", obj("post", operation("redactUsage", "Redact usage owner", "Every hourly and monthly usage row of the owner, and every record of this replica's ring, loses the owner; each row's sums are added into the row with the same other dimensions and no owner, so totals are kept.", authorizer.ActionUsageRedact,
-			[]any{}, obj("required", true, "content", obj("application/json", obj("schema", ref("schemas", "UsageRedaction")))), response("200", "The rows rewritten.", "UsageRedacted")))},
+			[]any{}, obj("required", true, "content", obj("application/json", obj("schema", ref("schemas", "UsageRedaction")))), response("The rows rewritten.", "UsageRedacted")))},
 		member{"/v1/requests", obj("get", operation("listRequests", "List requests", "Usage records over a range, newest first, paged by limit and cursor, with the record set that answered beside them. A cursor keeps the range of its first page, so a follow-up page that leaves from or to open reads that range. A page read from the archive ends after a bounded amount of reading and may hold fewer records than limit, or none, while next_cursor is present; follow next_cursor until it is absent.", authorizer.ActionUsageRead,
 			[]any{ref("parameters", "from"), ref("parameters", "to"), ref("parameters", "usageKey"), ref("parameters", "usageModel"), ref("parameters", "usageProvider"), ref("parameters", "usageOwner"), ref("parameters", "usageLabel"), ref("parameters", "requestLabel"), ref("parameters", "status"), ref("parameters", "error"), ref("parameters", "stream"), ref("parameters", "recordLimit"), ref("parameters", "cursor")},
-			nil, response("200", "One page of records.", "RecordList")))},
-		member{"/v1/self", obj("get", operation("readSelf", "Read caller identity", "The caller's identity, who decides permission, and what this replica remembers granting the subject.", "none", nil, nil, response("200", "The caller.", "Self")))},
+			nil, response("One page of records.", "RecordList")))},
+		member{"/v1/self", obj("get", operation("readSelf", "Read caller identity", "The caller's identity, who decides permission, and what this replica remembers granting the subject.", "none", nil, nil, response("The caller.", "Self")))},
 		member{"/v1/openapi.json", obj("get", operation("readOpenAPI", "Read OpenAPI document", "This document as JSON; no bearer.", "none", []any{}, nil, obj("200", obj("description", "The document.", "content", obj("application/json", obj("schema", obj("type", "object"))))))).set("security", []any{})},
-		member{"/.well-known/lux", obj("get", operation("readWellKnown", "Read server identity", "The server's identity: the build, the API and the doors under LUX_PUBLIC_URL, the issuers, the audience, and the mode; no bearer.", "none", []any{}, nil, response("200", "The server.", "WellKnown")).set("security", []any{}))},
+		member{"/.well-known/lux", obj("get", operation("readWellKnown", "Read server identity", "The server's identity: the build, the API and the doors under LUX_PUBLIC_URL, the issuers, the audience, and the mode; no bearer.", "none", []any{}, nil, response("The server.", "WellKnown")).set("security", []any{}))},
 	)
 	errs := make([]any, 0, len(codes))
 	for _, c := range codes {
@@ -254,7 +254,7 @@ func kindPaths(k kind) ordered {
 	))
 	item := "/v1/" + k.plural + "/{name}"
 	list := obj("get", operation("list"+k.name+"s", "List "+strings.ToLower(k.name)+"s", "List "+k.name+"s under the authorizer's filter, paged by limit and cursor.", k.list, listParams, nil,
-		response("200", "One page.", k.name+"List")))
+		response("One page.", k.name+"List")))
 	itemOps := obj(
 		"put", operation("apply"+k.name, "Apply "+strings.ToLower(k.name), "Create the "+k.name+" when no object of the name exists, update it when one does; 201 on create, 200 on update. Apply is by name and only by name.", k.create+" or "+k.update,
 			append(itemParams, ref("parameters", "ifMatch"), ref("parameters", "ifNoneMatch"), ref("parameters", "luxOwner")), body,
@@ -267,8 +267,8 @@ func kindPaths(k kind) ordered {
 		fenceParams := []any{obj("name", "name", "in", "path", "required", true, "description", "Key name only, never an id.", "schema", obj("type", "string", "maxLength", 63))}
 		fenceBody := obj("required", true, "content", obj("application/json", obj("schema", ref("schemas", "KeyFenceAssertion"))))
 		out = append(out, member{item + "/fence", obj(
-			"post", operation("fenceKey", "Fence key name", "Permanently close the name to credential changes. Idempotent for the same owner and exact labels; existing Keys still need conditional disable and cache drainage.", authorizer.ActionKeyFence, fenceParams, fenceBody, response("200", "The immutable fence.", "KeyFence")),
-			"get", operation("readKeyFence", "Read key fence", "Read an immutable fence by Key name; authorization precedes existence lookup.", authorizer.ActionKeyFenceRead, fenceParams, nil, response("200", "The immutable fence.", "KeyFence")))})
+			"post", operation("fenceKey", "Fence key name", "Permanently close the name to credential changes. Idempotent for the same owner and exact labels; existing Keys still need conditional disable and cache drainage.", authorizer.ActionKeyFence, fenceParams, fenceBody, response("The immutable fence.", "KeyFence")),
+			"get", operation("readKeyFence", "Read key fence", "Read an immutable fence by Key name; authorization precedes existence lookup.", authorizer.ActionKeyFenceRead, fenceParams, nil, response("The immutable fence.", "KeyFence")))})
 		out = append(out, member{item + "/rotate", obj("post", operation("rotateKey", "Rotate key", "Mint a new value for the Key, keeping its id, name, spec, owner, and windows; 200 with status.value. A repeat is a second rotation.", k.update, itemParams, nil, objectResponse("200", "The Key with its new value.", k.name)))})
 	}
 	return out
@@ -306,9 +306,9 @@ func objectResponse(status, description, schema string) ordered {
 	return obj(status, obj("description", description, "headers", obj("ETag", ref("headers", "ETag"), "Lux-Request-Id", ref("headers", "Lux-Request-Id")), "content", obj("application/json", obj("schema", obj("$ref", "#/components/schemas/"+schema)))))
 }
 
-// response is a response carrying one schema.
-func response(status, description, schema string) ordered {
-	return obj(status, obj("description", description, "headers", obj("Lux-Request-Id", ref("headers", "Lux-Request-Id")), "content", obj("application/json", obj("schema", obj("$ref", "#/components/schemas/"+schema)))))
+// response is the 200 carrying one schema.
+func response(description, schema string) ordered {
+	return obj("200", obj("description", description, "headers", obj("Lux-Request-Id", ref("headers", "Lux-Request-Id")), "content", obj("application/json", obj("schema", obj("$ref", "#/components/schemas/"+schema)))))
 }
 
 func ref(section, name string) ordered {

@@ -746,7 +746,8 @@ func (c *call) fillStatus(obj, existing v1.Object, refs *lookup) (string, *apiEr
 	switch x := obj.(type) {
 	case *v1.Provider:
 		x.Status.ID, x.Status.Owner, x.Status.CreatedAt, x.Status.UpdatedAt = id, owner, created, c.p.now()
-		return "", c.fillCredential(x, existing)
+		c.fillCredential(x, existing)
+		return "", nil
 	case *v1.Model:
 		x.Status.ID, x.Status.Owner, x.Status.CreatedAt, x.Status.UpdatedAt = id, owner, created, c.p.now()
 		// This front runs no health job: every declared Model is
@@ -823,10 +824,10 @@ func (c *call) fillKey(k *v1.Key, existing v1.Object, refs *lookup) (string, *ap
 	return value, nil
 }
 
-// fillCredential seals nothing and returns nothing: the value a
-// manifest carried is held by the platform's store, and the status
-// counts the values applied. A body without one keeps what is stored.
-func (c *call) fillCredential(p *v1.Provider, existing v1.Object) *apiError {
+// fillCredential hands the value a manifest carried to the platform's
+// store, unsealed, and the status counts the values applied. A body
+// without one keeps what is stored.
+func (c *call) fillCredential(p *v1.Provider, existing v1.Object) {
 	var stored *v1.CredentialStatus
 	if old, ok := existing.(*v1.Provider); ok {
 		stored = old.Status.Credential
@@ -842,7 +843,7 @@ func (c *call) fillCredential(p *v1.Provider, existing v1.Object) *apiError {
 		} else {
 			p.Status.Credential = &v1.CredentialStatus{}
 		}
-		return nil
+		return
 	}
 	version := 1
 	if stored != nil {
@@ -850,7 +851,6 @@ func (c *call) fillCredential(p *v1.Provider, existing v1.Object) *apiError {
 	}
 	p.Status.Credential = &v1.CredentialStatus{Set: true, Version: version, UpdatedAt: c.p.now()}
 	c.p.store.putCredential(p.Status.ID, []byte(value))
-	return nil
 }
 
 // createdAt is an object's creation time.

@@ -239,7 +239,7 @@ func (s *store) Models(context.Context) ([]*v1.Model, error) {
 // Provider implements gateway.Catalog: the Provider by prv_ id or name,
 // which are the two ways a target refers to one.
 func (s *store) Provider(_ context.Context, nameOrID string) (*v1.Provider, error) {
-	obj, _, err := s.reference(v1.KindProvider, v1.PrefixProvider, nameOrID)
+	obj, err := s.reference(v1.KindProvider, v1.PrefixProvider, nameOrID)
 	if err != nil || obj == nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ func (s *store) Provider(_ context.Context, nameOrID string) (*v1.Provider, erro
 
 // Budget is the Budget by bud_ id or name, nil for one that is gone.
 func (s *store) Budget(_ context.Context, nameOrID string) (*v1.Budget, error) {
-	obj, _, err := s.reference(v1.KindBudget, v1.PrefixBudget, nameOrID)
+	obj, err := s.reference(v1.KindBudget, v1.PrefixBudget, nameOrID)
 	if err != nil || obj == nil {
 		return nil, err
 	}
@@ -260,24 +260,23 @@ func (s *store) Budget(_ context.Context, nameOrID string) (*v1.Budget, error) {
 // reference reads one object by id when the reference carries the
 // kind's prefix and by name otherwise; nil and no error for one that
 // does not exist.
-func (s *store) reference(kind, prefix, nameOrID string) (v1.Object, int64, error) {
+func (s *store) reference(kind, prefix, nameOrID string) (v1.Object, error) {
 	if nameOrID == "" {
-		return nil, 0, nil
+		return nil, nil
 	}
 	var (
-		obj     v1.Object
-		version int64
-		err     error
+		obj v1.Object
+		err error
 	)
 	if strings.HasPrefix(nameOrID, prefix) {
-		obj, version, err = s.get(kind, nameOrID)
+		obj, _, err = s.get(kind, nameOrID)
 	} else {
-		obj, version, err = s.byName(kind, nameOrID)
+		obj, _, err = s.byName(kind, nameOrID)
 	}
 	if errors.Is(err, errNotFound) {
-		return nil, 0, nil
+		return nil, nil
 	}
-	return obj, version, err
+	return obj, err
 }
 
 // Credential implements gateway.CredentialSource: the value the gateway
