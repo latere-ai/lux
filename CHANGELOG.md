@@ -6,6 +6,8 @@ refused before it is pushed.
 
 ## Unreleased
 
+## v0.26.0 - 2026-12-22
+
 ### Changed
 
 - **Callers of the Responses API pay for what they use, which is more than
