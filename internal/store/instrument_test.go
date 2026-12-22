@@ -62,7 +62,7 @@ func TestStoreOperationsAreCounted(t *testing.T) {
 		{"Objects.PutStatus", store.ResultError, func() error { return s.Objects().PutStatus(ctx, v1.KindProvider, p.Status.ID, 1) }},
 		{"Objects.Delete", store.ResultOK, func() error { return s.Objects().Delete(ctx, v1.KindProvider, p.Status.ID) }},
 		{"Objects.LockReferences", store.ResultError, func() error { return s.Objects().LockReferences(ctx) }},
-		{"Objects.Prune", store.ResultOK, func() error { _, err := s.Objects().Prune(ctx, time.Now()); return err }},
+		{"Objects.Prune", store.ResultOK, func() error { _, err := s.Objects().Prune(ctx, time.Now(), 0); return err }},
 		{"Keys.Put", store.ResultError, func() error { return s.Keys().Put(ctx, "key_1", "short") }},
 		{"Keys.Put", store.ResultOK, func() error { return s.Keys().Put(ctx, "key_1", hash) }},
 		{"Keys.Put", store.ResultConflict, func() error { return s.Keys().Put(ctx, "key_2", hash) }},
@@ -75,7 +75,7 @@ func TestStoreOperationsAreCounted(t *testing.T) {
 		{"Credentials.Delete", store.ResultOK, func() error { return s.Credentials().Delete(ctx, "prv_1") }},
 		{"Counters.Add", store.ResultOK, func() error { _, err := s.Counters().Add(ctx, "k", 1, time.Time{}); return err }},
 		{"Counters.Read", store.ResultOK, func() error { _, err := s.Counters().Read(ctx, []string{"k"}); return err }},
-		{"Counters.Prune", store.ResultOK, func() error { _, err := s.Counters().Prune(ctx, time.Now()); return err }},
+		{"Counters.Prune", store.ResultOK, func() error { _, err := s.Counters().Prune(ctx, time.Now(), 0); return err }},
 		{"Leases.Acquire", store.ResultOK, func() error { _, err := s.Leases().Acquire(ctx, "discovery", "a", time.Second); return err }},
 		{"Leases.Release", store.ResultOK, func() error { return s.Leases().Release(ctx, "discovery", "a") }},
 		{"Journal.Append", store.ResultOK, func() error {
@@ -88,7 +88,7 @@ func TestStoreOperationsAreCounted(t *testing.T) {
 		{"Journal.ByObject", store.ResultOK, func() error { _, _, err := s.Journal().ByObject(ctx, "key_1", store.Page{}); return err }},
 		{"Journal.Since", store.ResultOK, func() error { _, err := s.Journal().Since(ctx, 0, 0); return err }},
 		{"Journal.Acknowledge", store.ResultOK, func() error { return s.Journal().Acknowledge(ctx, "evt_1") }},
-		{"Journal.Prune", store.ResultOK, func() error { _, err := s.Journal().Prune(ctx, time.Now().Add(time.Hour)); return err }},
+		{"Journal.Prune", store.ResultOK, func() error { _, err := s.Journal().Prune(ctx, time.Now().Add(time.Hour), 0); return err }},
 		{"Journal.Drop", store.ResultOK, func() error { return s.Journal().Drop(ctx, "evt_none") }},
 		{"Tunnels.Register", store.ResultOK, func() error {
 			return s.Tunnels().Register(ctx, store.Tunnel{ProviderID: "prv_1", Session: "tun_1"}, time.Minute)

@@ -373,7 +373,7 @@ func (s *Store) swap(ctx context.Context, prev map[string]string, snap *snapshot
 				}
 			}
 		}
-		_, err := tx.Objects().Prune(ctx, now)
+		_, err := tx.Objects().Prune(ctx, now, 0)
 		return err
 	})
 }

@@ -391,12 +391,15 @@ func (o objects) PutStatus(ctx context.Context, kind, id string, observed any) e
 
 // Prune implements store.Objects: deleted rows at or before before whose
 // journal rows are all acknowledged or dropped.
-func (o objects) Prune(ctx context.Context, before time.Time) (int, error) {
+func (o objects) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := o.s.read(ctx, func(q querier) error {
 		tag, err := q.Exec(ctx, `
-			DELETE FROM objects WHERE deleted_at IS NOT NULL AND deleted_at <= $1
-			  AND NOT EXISTS (SELECT 1 FROM journal j WHERE j.object_id = objects.id AND j.acked_at IS NULL)`, before)
+			DELETE FROM objects WHERE id IN (
+				SELECT o.id FROM objects o
+				WHERE o.deleted_at IS NOT NULL AND o.deleted_at <= $1
+				  AND NOT EXISTS (SELECT 1 FROM journal j WHERE j.object_id = o.id AND j.acked_at IS NULL)
+				ORDER BY o.deleted_at LIMIT $2)`, before, nullLimit(limit))
 		n = int(tag.RowsAffected())
 		return err
 	})

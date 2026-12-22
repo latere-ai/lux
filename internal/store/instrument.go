@@ -192,9 +192,9 @@ func (o iObjects) LockReferences(ctx context.Context) error {
 	return err
 }
 
-func (o iObjects) Prune(ctx context.Context, before time.Time) (int, error) {
+func (o iObjects) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	ctx, done := o.s.begin(ctx, "Objects.Prune", "")
-	n, err := o.Objects.Prune(ctx, before)
+	n, err := o.Objects.Prune(ctx, before, limit)
 	done(err)
 	return n, err
 }
@@ -284,9 +284,9 @@ func (c iCounters) Read(ctx context.Context, keys []string) (map[string]int64, e
 	return out, err
 }
 
-func (c iCounters) Prune(ctx context.Context, before time.Time) (int, error) {
+func (c iCounters) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	ctx, done := c.s.begin(ctx, "Counters.Prune", "")
-	n, err := c.Counters.Prune(ctx, before)
+	n, err := c.Counters.Prune(ctx, before, limit)
 	done(err)
 	return n, err
 }
@@ -371,9 +371,9 @@ func (j iJournal) Since(ctx context.Context, afterGSeq int64, limit int) ([]Even
 	return events, err
 }
 
-func (j iJournal) Prune(ctx context.Context, before time.Time) (int, error) {
+func (j iJournal) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	ctx, done := j.s.begin(ctx, "Journal.Prune", "")
-	n, err := j.Journal.Prune(ctx, before)
+	n, err := j.Journal.Prune(ctx, before, limit)
 	done(err)
 	return n, err
 }

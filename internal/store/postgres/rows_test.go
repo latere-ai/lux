@@ -159,7 +159,7 @@ func TestPostgresRestartKeepsState(t *testing.T) {
 	if err != nil || counters["key:key_1:spend:1"] != 700 || counters["key:key_1:spend:none"] != 900 {
 		t.Fatalf("the counters after the restart = %v, %v", counters, err)
 	}
-	if n, err := second.Counters().Prune(ctx, time.Now()); err != nil || n != 0 {
+	if n, err := second.Counters().Prune(ctx, time.Now(), 0); err != nil || n != 0 {
 		t.Fatalf("the open window was pruned: %d, %v", n, err)
 	}
 	pending, err := second.Journal().Pending(ctx, 0)
@@ -371,7 +371,7 @@ func TestPostgresQueriesUseIndexes(t *testing.T) {
 	must("List by budget", err)
 	must("PutStatus", st.Objects().PutStatus(ctx, v1.KindModel, m.Status.ID, store.ModelObserved{Available: new(true)}))
 	must("Delete", st.Objects().Delete(ctx, v1.KindModel, m.Status.ID))
-	_, err = st.Objects().Prune(ctx, time.Now().Add(time.Hour))
+	_, err = st.Objects().Prune(ctx, time.Now().Add(time.Hour), 1000)
 	must("Prune", err)
 	must("Keys.Put", st.Keys().Put(ctx, "key_1", hash(1)))
 	_, err = st.Keys().ByHash(ctx, hash(1))
@@ -391,7 +391,7 @@ func TestPostgresQueriesUseIndexes(t *testing.T) {
 	must("Counters.Add", err)
 	_, err = st.Counters().Read(ctx, []string{"key:key_1:spend:1"})
 	must("Counters.Read", err)
-	_, err = st.Counters().Prune(ctx, time.Now())
+	_, err = st.Counters().Prune(ctx, time.Now(), 1000)
 	must("Counters.Prune", err)
 	_, err = st.Leases().Acquire(ctx, store.LeaseHealth, "a", time.Minute)
 	must("Acquire", err)
@@ -411,7 +411,7 @@ func TestPostgresQueriesUseIndexes(t *testing.T) {
 	must("Acknowledge", st.Journal().Acknowledge(ctx, "evt_1"))
 	must("Defer", st.Journal().Defer(ctx, "evt_2", 1, time.Now()))
 	must("Drop", st.Journal().Drop(ctx, "evt_3"))
-	_, err = st.Journal().Prune(ctx, time.Now().Add(-time.Hour))
+	_, err = st.Journal().Prune(ctx, time.Now().Add(-time.Hour), 1000)
 	must("Journal.Prune", err)
 	must("Register", st.Tunnels().Register(ctx, store.Tunnel{ProviderID: p.Status.ID, Session: "tun_1"}, time.Minute))
 	_, err = st.Tunnels().Heartbeat(ctx, p.Status.ID, "tun_1", time.Minute)

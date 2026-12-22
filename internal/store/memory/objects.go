@@ -289,7 +289,7 @@ func (o objects) LockReferences(ctx context.Context) error {
 }
 
 // Prune implements store.Objects.
-func (o objects) Prune(ctx context.Context, before time.Time) (int, error) {
+func (o objects) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := o.s.write(ctx, func(st *state) error {
 		pending := map[string]bool{}
@@ -298,11 +298,15 @@ func (o objects) Prune(ctx context.Context, before time.Time) (int, error) {
 				pending[e.ObjectID] = true
 			}
 		}
+		settled := map[string]time.Time{}
 		for id, row := range st.objects {
 			if !row.live() && !row.deletedAt.After(before) && !pending[id] {
-				delete(st.objects, id)
-				n++
+				settled[id] = row.deletedAt
 			}
+		}
+		for _, id := range oldest(settled, limit) {
+			delete(st.objects, id)
+			n++
 		}
 		return nil
 	})

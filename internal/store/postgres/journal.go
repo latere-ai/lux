@@ -246,11 +246,17 @@ func (j journal) Since(ctx context.Context, afterGSeq int64, limit int) ([]store
 	return out, nil
 }
 
-// Prune implements store.Journal.
-func (j journal) Prune(ctx context.Context, before time.Time) (int, error) {
+// Prune implements store.Journal. It walks the rows in global order, which is
+// their age but for the clocks of the replicas, on the index of gseq.
+func (j journal) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := j.s.read(ctx, func(q querier) error {
-		tag, err := q.Exec(ctx, `DELETE FROM journal WHERE acked_at IS NOT NULL AND at <= $1`, before)
+		tag, err := q.Exec(ctx, `
+			DELETE FROM journal WHERE id IN (
+				SELECT id FROM journal
+				WHERE acked_at IS NOT NULL AND at <= $1
+				  AND gseq < (SELECT MAX(gseq) FROM journal WHERE acked_at IS NOT NULL)
+				ORDER BY gseq LIMIT $2)`, before, nullLimit(limit))
 		n = int(tag.RowsAffected())
 		return err
 	})

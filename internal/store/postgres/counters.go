@@ -62,10 +62,14 @@ func (c counters) Read(ctx context.Context, keys []string) (map[string]int64, er
 }
 
 // Prune implements store.Counters.
-func (c counters) Prune(ctx context.Context, before time.Time) (int, error) {
+func (c counters) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := c.s.read(ctx, func(q querier) error {
-		tag, err := q.Exec(ctx, `DELETE FROM counters WHERE expires_at IS NOT NULL AND expires_at <= $1`, before)
+		tag, err := q.Exec(ctx, `
+			DELETE FROM counters WHERE key IN (
+				SELECT key FROM counters
+				WHERE expires_at IS NOT NULL AND expires_at <= $1
+				ORDER BY expires_at LIMIT $2)`, before, nullLimit(limit))
 		n = int(tag.RowsAffected())
 		return err
 	})

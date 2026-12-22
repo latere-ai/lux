@@ -103,8 +103,10 @@ type Objects interface {
 	// Transact, where it would hold nothing, it is an error.
 	LockReferences(ctx context.Context) error
 	// Prune removes deleted rows whose deletion is at or before before
-	// and whose journal rows are all acknowledged or dropped.
-	Prune(ctx context.Context, before time.Time) (n int, err error)
+	// and whose journal rows are all acknowledged or dropped, at most
+	// limit of them, those deleted first going first, and answers how many
+	// went. A limit of 0 or less is every row.
+	Prune(ctx context.Context, before time.Time, limit int) (n int, err error)
 }
 
 // Filter selects without reading every row. Labels is equality over
@@ -227,8 +229,10 @@ type Credentials interface {
 type Counters interface {
 	Add(ctx context.Context, key string, delta int64, expiresAt time.Time) (total int64, err error)
 	Read(ctx context.Context, keys []string) (map[string]int64, error)
-	// Prune removes rows whose expiresAt is set and at or before before.
-	Prune(ctx context.Context, before time.Time) (n int, err error)
+	// Prune removes rows whose expiresAt is set and at or before before, at
+	// most limit of them, those that expired first going first, and answers
+	// how many went. A limit of 0 or less is every row.
+	Prune(ctx context.Context, before time.Time, limit int) (n int, err error)
 }
 
 // Leases name the jobs that must run on one replica at a time: discovery,
@@ -260,7 +264,7 @@ type Event struct {
 	ID            string // evt_ and a ULID, the caller's
 	GSeq          int64  // store-wide, monotonic, set by Append
 	ObjectID      string // the object the event names, never empty
-	Seq           int64  // per object, monotonic, set by Append
+	Seq           int64  // per object, above the object's rows the journal holds, set by Append
 	Type          string
 	At            time.Time // the clock when zero
 	Payload       []byte
@@ -299,8 +303,14 @@ type Journal interface {
 	// Event.GSeq is the store-wide sequence; Event.Seq is the per-object
 	// one delivery orders by. A limit of 0 or less is every row.
 	Since(ctx context.Context, afterGSeq int64, limit int) ([]Event, error)
-	// Prune removes acknowledged rows whose At is at or before before.
-	Prune(ctx context.Context, before time.Time) (n int, err error)
+	// Prune removes acknowledged rows whose At is at or before before, at
+	// most limit of them in global order, and answers how many went. A limit
+	// of 0 or less is every row. The newest acknowledged row stays whatever
+	// its age: Append numbers a row from the newest one the journal holds,
+	// so an emptied journal would hand out numbers that every reader of
+	// Since has passed. A reader that names a row that is gone starts at the
+	// oldest one left.
+	Prune(ctx context.Context, before time.Time, limit int) (n int, err error)
 }
 
 // JournalKind is the kind a ByObject cursor is encoded under.

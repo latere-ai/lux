@@ -98,10 +98,10 @@ func TestClockDrivesTimestampsLeasesAndPruning(t *testing.T) {
 	if err := s.Journal().Acknowledge(ctx, "evt_1"); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := s.Objects().Prune(ctx, c.at.Add(-time.Second)); n != 0 {
+	if n, _ := s.Objects().Prune(ctx, c.at.Add(-time.Second), 0); n != 0 {
 		t.Fatalf("Prune before the deletion removed %d", n)
 	}
-	if n, _ := s.Objects().Prune(ctx, c.at); n != 1 {
+	if n, _ := s.Objects().Prune(ctx, c.at, 0); n != 1 {
 		t.Fatalf("Prune at the deletion removed %d, want 1", n)
 	}
 }

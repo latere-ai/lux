@@ -166,13 +166,21 @@ func TestKeyFenceAuditIsAtomicAndIdempotent(t *testing.T) {
 	if err := h.st.Journal().Acknowledge(t.Context(), record.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.st.Journal().Prune(t.Context(), h.clock().Add(time.Hour)); err != nil {
+	// The newest acknowledged row outlives a Prune, so a later one stands
+	// behind the fence's.
+	if _, err := h.st.Journal().Append(t.Context(), store.Event{ID: "evt_later", ObjectID: "key_later"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.st.Journal().Acknowledge(t.Context(), "evt_later"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.Journal().Prune(t.Context(), h.clock().Add(time.Hour), 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.request(http.MethodPost, endpoint, assertion); got.Code != http.StatusOK {
 		t.Fatal(got.Code, got.Body)
 	}
-	if rows, err := h.st.Journal().Since(t.Context(), 0, 100); err != nil || len(rows) != 0 {
+	if rows, err := h.st.Journal().Since(t.Context(), 0, 100); err != nil || len(rows) != 1 || rows[0].ID != "evt_later" {
 		t.Fatal("replay recreated pruned event", rows, err)
 	}
 

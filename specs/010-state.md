@@ -205,9 +205,11 @@ type Objects interface {
 	// manifest resolved still hold when the write commits. Outside a
 	// Transact it is ErrNoTransact.
 	LockReferences(ctx context.Context) error
-	// Prune removes deleted rows older than before whose journal rows
-	// are all acknowledged or dropped.
-	Prune(ctx context.Context, before time.Time) (n int, err error)
+	// Prune removes deleted rows whose deletion is at or before before
+	// and whose journal rows are all acknowledged or dropped, at most
+	// limit of them, those deleted first going first; a limit of 0 or
+	// less is every row, here and in the two Prunes below.
+	Prune(ctx context.Context, before time.Time, limit int) (n int, err error)
 }
 
 // Filter selects without reading every row. Labels is equality over
@@ -290,7 +292,7 @@ type Credentials interface {
 type Counters interface {
 	Add(ctx context.Context, key string, delta int64, expiresAt time.Time) (total int64, err error)
 	Read(ctx context.Context, keys []string) (map[string]int64, error)
-	Prune(ctx context.Context, before time.Time) (n int, err error)
+	Prune(ctx context.Context, before time.Time, limit int) (n int, err error) // rows whose expiresAt is set and at or before before
 }
 
 // Leases name the jobs that must run on one replica at a time. Acquire
@@ -309,7 +311,7 @@ type Event struct {
 	ID            string    // evt_ and a ULID, the caller's
 	GSeq          int64     // store-wide, monotonic, set by Append
 	ObjectID      string
-	Seq           int64     // per object, monotonic, set by Append
+	Seq           int64     // per object, above the object's rows the journal holds, set by Append
 	Type          string
 	At            time.Time
 	Payload       []byte
@@ -323,7 +325,7 @@ type Journal interface {
 	// Append fills GSeq and Seq, At from the clock when zero, and
 	// NextAttemptAt from At when zero; an event with no id or object id,
 	// or an id already journalled, is a plain error.
-	Append(ctx context.Context, e Event) (seq int64, err error) // seq is per object, monotonic
+	Append(ctx context.Context, e Event) (seq int64, err error) // seq is the event's Seq
 	// Pending is the unacknowledged rows that are due, at most one per
 	// object, each the oldest of its object, oldest first; an object
 	// whose oldest row is not yet due holds its later rows back.
@@ -342,7 +344,11 @@ type Journal interface {
 	// change (005). Event.GSeq is the store-wide sequence; Event.Seq is
 	// the per-object one delivery orders by.
 	Since(ctx context.Context, afterGSeq int64, limit int) ([]Event, error)
-	Prune(ctx context.Context, before time.Time) (n int, err error) // acknowledged rows whose At is at or before before
+	// Prune removes acknowledged rows whose At is at or before before, in
+	// global order, and never the newest acknowledged one, because Append
+	// numbers a row from the newest the journal holds. A reader that names
+	// a row that is gone starts at the oldest one left.
+	Prune(ctx context.Context, before time.Time, limit int) (n int, err error)
 }
 
 // Tunnels is 013's registry, declared there and implemented here. Its
@@ -501,7 +507,7 @@ Indexes, one per query shape:
 | `key_hashes (hash)` | the primary key, which is the hot path's one lookup |
 | `counters (expires_at) where expires_at is not null` | `Prune` |
 | `journal (object_id, seq)` | `ByObject`, and the per-object claim of `Pending` |
-| `journal (gseq)` | `Since`, the Key cache's tail and the discovery tail |
+| `journal (gseq)` | `Since`, the Key cache's tail and the discovery tail, and `Prune`, which walks the rows in that order |
 | `journal (next_attempt_at) where acked_at is null` | `Pending` and `PendingCount` |
 | `tunnels (provider_id)` | the primary key, read per request toward a tunneled Provider |
 | `usage_hourly (bucket)` and the primary key over the dimensions | the range query and the upsert |

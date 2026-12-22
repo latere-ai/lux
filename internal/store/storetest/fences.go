@@ -123,7 +123,7 @@ func fencedKeyCleanup(t *testing.T, s store.Store) {
 	noErr(t, s.Objects().PutStatus(ctx, v1.KindKey, k.ID(), store.KeyObserved{LastUsedAt: time.Now()}), "observed write")
 	noErr(t, s.Keys().Delete(ctx, k.ID()), "delete hash")
 	noErr(t, s.Objects().Delete(ctx, v1.KindKey, k.ID()), "delete")
-	_, err = s.Objects().Prune(ctx, time.Now().Add(time.Hour))
+	_, err = s.Objects().Prune(ctx, time.Now().Add(time.Hour), 0)
 	noErr(t, err, "prune")
 	_, err = s.KeyFences().Get(ctx, k.Name())
 	noErr(t, err, "fence survives prune")

@@ -6,6 +6,8 @@ package memory
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"latere.ai/x/lux/internal/store"
@@ -54,18 +56,32 @@ func (c counters) Read(ctx context.Context, keys []string) (map[string]int64, er
 }
 
 // Prune implements store.Counters.
-func (c counters) Prune(ctx context.Context, before time.Time) (int, error) {
+func (c counters) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := c.s.write(ctx, func(st *state) error {
+		expired := map[string]time.Time{}
 		for k, row := range st.counters {
 			if !row.expiresAt.IsZero() && !row.expiresAt.After(before) {
-				delete(st.counters, k)
-				n++
+				expired[k] = row.expiresAt
 			}
+		}
+		for _, k := range oldest(expired, limit) {
+			delete(st.counters, k)
+			n++
 		}
 		return nil
 	})
 	return n, err
+}
+
+// oldest is the keys of at in the order of their times, at most limit of them;
+// a limit of 0 or less is every key.
+func oldest(at map[string]time.Time, limit int) []string {
+	keys := slices.SortedFunc(maps.Keys(at), func(a, b string) int { return at[a].Compare(at[b]) })
+	if limit > 0 && len(keys) > limit {
+		keys = keys[:limit]
+	}
+	return keys
 }
 
 var _ store.Counters = counters{}

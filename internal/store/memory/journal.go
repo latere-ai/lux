@@ -195,12 +195,22 @@ func (j journal) Since(ctx context.Context, afterGSeq int64, limit int) ([]store
 }
 
 // Prune implements store.Journal.
-func (j journal) Prune(ctx context.Context, before time.Time) (int, error) {
+func (j journal) Prune(ctx context.Context, before time.Time, limit int) (int, error) {
 	n := 0
 	err := j.s.write(ctx, func(st *state) error {
-		for id, e := range st.journal {
-			if !e.AckedAt.IsZero() && !e.At.After(before) {
-				delete(st.journal, id)
+		var acked []store.Event
+		for _, e := range st.journal {
+			if !e.AckedAt.IsZero() {
+				acked = append(acked, e)
+			}
+		}
+		slices.SortFunc(acked, byGSeq)
+		for i, e := range acked {
+			if i == len(acked)-1 || (limit > 0 && n == limit) {
+				break
+			}
+			if !e.At.After(before) {
+				delete(st.journal, e.ID)
 				n++
 			}
 		}

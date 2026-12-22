@@ -4,6 +4,7 @@
 package storetest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -34,32 +35,9 @@ var errRollback = errors.New("storetest: roll the probe back")
 // count Prune returns is the count of the record under test.
 func objectLifecycle(t *testing.T, s store.Store) {
 	ctx := t.Context()
-	// idUsed reports whether the store still holds the id, which is how a
-	// deleted row differs from a pruned one: neither is readable, and a
-	// create over the id of the first is a conflict. The probe's create
-	// rolls back.
-	idUsed := func(t *testing.T, id string) bool {
-		probe := provider(fmt.Sprintf("probe-%d", lifecycleSeq.Add(1)))
-		probe.Status.ID = id
-		err := s.Transact(ctx, func(tx store.Store) error {
-			if _, err := tx.Objects().Put(ctx, probe, 0); err != nil {
-				return err
-			}
-			return errRollback
-		})
-		switch {
-		case errors.Is(err, errRollback):
-			return false
-		case errors.Is(err, store.ErrVersionConflict):
-			return true
-		default:
-			t.Fatalf("probe the id %s: %v", id, err)
-			return false
-		}
-	}
 	d := statemachinetest.Driver[lifecycle.ObjectState]{
 		Enter: func(t *testing.T, state lifecycle.ObjectState) string {
-			_, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour))
+			_, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour), 0)
 			noErr(t, err, "prune before a record")
 			p := provider(fmt.Sprintf("object-%d", lifecycleSeq.Add(1)))
 			_, err = s.Objects().Put(ctx, p, 0)
@@ -69,7 +47,7 @@ func objectLifecycle(t *testing.T, s store.Store) {
 			}
 			noErr(t, s.Objects().Delete(ctx, v1.KindProvider, p.Status.ID), "delete")
 			if state == lifecycle.ObjectPruned {
-				n, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour))
+				n, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour), 0)
 				noErr(t, err, "prune")
 				equal(t, n, 1, "rows pruned")
 			}
@@ -80,7 +58,7 @@ func objectLifecycle(t *testing.T, s store.Store) {
 			case lifecycle.ObjectDeleted:
 				return s.Objects().Delete(ctx, v1.KindProvider, id)
 			case lifecycle.ObjectPruned:
-				n, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour))
+				n, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour), 0)
 				if err != nil {
 					return err
 				}
@@ -99,7 +77,7 @@ func objectLifecycle(t *testing.T, s store.Store) {
 			} else if !errors.Is(err, store.ErrNotFound) {
 				t.Fatalf("read %s: %v", id, err)
 			}
-			if idUsed(t, id) {
+			if idUsed(ctx, t, s, id) {
 				return lifecycle.ObjectDeleted
 			}
 			return lifecycle.ObjectPruned
@@ -107,6 +85,30 @@ func objectLifecycle(t *testing.T, s store.Store) {
 	}
 	statemachinetest.Exhaustive(t, lifecycle.ObjectTable, d)
 	statemachinetest.Race(t, lifecycle.ObjectTable, d)
+}
+
+// idUsed reports whether the store still holds the id, which is how a
+// deleted row differs from a pruned one: neither is readable, and a create
+// over the id of the first is a conflict. The probe's create rolls back.
+func idUsed(ctx context.Context, t *testing.T, s store.Store, id string) bool {
+	t.Helper()
+	probe := provider(fmt.Sprintf("probe-%d", lifecycleSeq.Add(1)))
+	probe.Status.ID = id
+	err := s.Transact(ctx, func(tx store.Store) error {
+		if _, err := tx.Objects().Put(ctx, probe, 0); err != nil {
+			return err
+		}
+		return errRollback
+	})
+	switch {
+	case errors.Is(err, errRollback):
+		return false
+	case errors.Is(err, store.ErrVersionConflict):
+		return true
+	default:
+		t.Fatalf("probe the id %s: %v", id, err)
+		return false
+	}
 }
 
 // eventLifecycle drives the writers of a journal row through EventTable:

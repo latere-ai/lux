@@ -6,8 +6,10 @@ package storetest
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -43,6 +45,8 @@ func Run(t *testing.T, newStore Factory) {
 		{"TestFilterByProvider", filterByProvider},
 		{"TestFilterByBudget", filterByBudget},
 		{"TestDeleteAndPrune", deleteAndPrune},
+		{"TestPruneLeavesAReusedName", pruneLeavesAReusedName},
+		{"TestPruneInBatches", pruneInBatches},
 		{"TestObjectLifecycle", objectLifecycle},
 		{"TestEventLifecycle", eventLifecycle},
 		{"TestHealthLastErrorLeavesState", healthLastErrorLeavesState},
@@ -53,6 +57,8 @@ func Run(t *testing.T, newStore Factory) {
 		{"TestJournalTail", journalTail},
 		{"TestPendingIsOnePerObject", pendingIsOnePerObject},
 		{"TestJournalByObjectPages", journalByObjectPages},
+		{"TestJournalPruneKeepsTheNewest", journalPruneKeepsTheNewest},
+		{"TestReadersStartAtTheOldestRow", readersStartAtTheOldestRow},
 		{"TestKeyHashReplacesOnRotate", keyHashReplacesOnRotate},
 		{"TestRewrapTouchesTheWrapColumnsOnly", rewrapTouchesTheWrapColumnsOnly},
 		{"TestStoreCannotDecrypt", storeCannotDecrypt},
@@ -694,28 +700,126 @@ func deleteAndPrune(t *testing.T, s store.Store) {
 	sameNames(t, live)
 
 	future := time.Now().Add(time.Hour)
-	n, err := s.Objects().Prune(ctx, future)
+	n, err := s.Objects().Prune(ctx, future, 0)
 	noErr(t, err, "Prune with a pending row")
 	equal(t, n, 0, "a row with a pending event stays")
 	rows, _, err := s.Journal().ByObject(ctx, k.Status.ID, store.Page{})
 	noErr(t, err, "ByObject after Delete")
 	equal(t, len(rows), 1, "the journal still names the deleted object")
 	noErr(t, s.Journal().Acknowledge(ctx, "evt_1"), "Acknowledge")
-	n, err = s.Objects().Prune(ctx, time.Now().Add(-time.Hour))
+	n, err = s.Objects().Prune(ctx, time.Now().Add(-time.Hour), 0)
 	noErr(t, err, "Prune before the deletion")
 	equal(t, n, 0, "a deletion after before stays")
-	n, err = s.Objects().Prune(ctx, future)
+	n, err = s.Objects().Prune(ctx, future, 0)
 	noErr(t, err, "Prune")
 	equal(t, n, 1, "the settled row goes")
 	_, _, err = s.Objects().Get(ctx, v1.KindKey, k.Status.ID)
 	wantErr(t, err, store.ErrNotFound, "Get after Prune")
 
-	n, err = s.Journal().Prune(ctx, future)
+	_, err = s.Journal().Append(ctx, store.Event{ID: "evt_2", ObjectID: "key_later", Type: "key.created"})
+	noErr(t, err, "Append a later row")
+	noErr(t, s.Journal().Acknowledge(ctx, "evt_2"), "Acknowledge the later row")
+	n, err = s.Journal().Prune(ctx, future, 0)
 	noErr(t, err, "Journal.Prune")
 	equal(t, n, 1, "the acknowledged row goes")
 	rows, _, err = s.Journal().ByObject(ctx, k.Status.ID, store.Page{})
 	noErr(t, err, "ByObject after Journal.Prune")
 	equal(t, len(rows), 0, "no rows remain")
+}
+
+// pruneLeavesAReusedName: pruning a deleted object touches neither the live
+// object that has taken its name since, nor a live object of any age.
+func pruneLeavesAReusedName(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	first := key("run-42")
+	_, err := s.Objects().Put(ctx, first, 0)
+	noErr(t, err, "Put")
+	noErr(t, s.Keys().Put(ctx, first.Status.ID, hash(1)), "Put its hash")
+	noErr(t, s.Keys().Delete(ctx, first.Status.ID), "Delete its hash")
+	noErr(t, s.Objects().Delete(ctx, v1.KindKey, first.Status.ID), "Delete")
+	second := key("run-42")
+	_, err = s.Objects().Put(ctx, second, 0)
+	noErr(t, err, "Put under the freed name")
+	noErr(t, s.Keys().Put(ctx, second.Status.ID, hash(2)), "Put the second hash")
+
+	n, err := s.Objects().Prune(ctx, time.Now().Add(time.Hour), 0)
+	noErr(t, err, "Prune")
+	equal(t, n, 1, "the deleted row alone goes")
+	got, _, err := s.Objects().ByName(ctx, v1.KindKey, "run-42")
+	noErr(t, err, "ByName after Prune")
+	equal(t, got.ID(), second.Status.ID, "the name still leads to the live object")
+	id, err := s.Keys().ByHash(ctx, hash(2))
+	noErr(t, err, "ByHash after Prune")
+	equal(t, id, second.Status.ID, "the live object keeps its hash")
+}
+
+// pruneInBatches holds the three Prune methods to their limit: a call
+// removes at most that many rows, the oldest first, and the calls after it
+// remove the rest, whether the rows fill the last batch or not.
+func pruneInBatches(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	at := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
+	var ids, events, windows []string
+	for i := range 4 {
+		k := key("batch-" + strconv.Itoa(i))
+		_, err := s.Objects().Put(ctx, k, 0)
+		noErr(t, err, "Put")
+		noErr(t, s.Objects().Delete(ctx, v1.KindKey, k.Status.ID), "Delete")
+		ids = append(ids, k.Status.ID)
+
+		e := store.Event{ID: "evt_" + strconv.Itoa(i), ObjectID: "key_a", Type: "key.updated", At: at.Add(time.Duration(i) * time.Minute)}
+		_, err = s.Journal().Append(ctx, e)
+		noErr(t, err, "Append")
+		noErr(t, s.Journal().Acknowledge(ctx, e.ID), "Acknowledge")
+		events = append(events, e.ID)
+
+		w := "key:k:spend:" + strconv.Itoa(i)
+		_, err = s.Counters().Add(ctx, w, 1, e.At)
+		noErr(t, err, "Add")
+		windows = append(windows, w)
+	}
+	_, err := s.Journal().Append(ctx, store.Event{ID: "evt_newest", ObjectID: "key_b", Type: "key.created"})
+	noErr(t, err, "Append the newest")
+	noErr(t, s.Journal().Acknowledge(ctx, "evt_newest"), "Acknowledge the newest")
+
+	leftObjects := func() int {
+		n := 0
+		for _, id := range ids {
+			if idUsed(ctx, t, s, id) {
+				n++
+			}
+		}
+		return n
+	}
+	leftEvents := func() []string {
+		rows, _, err := s.Journal().ByObject(ctx, "key_a", store.Page{})
+		noErr(t, err, "ByObject")
+		out := []string{}
+		for _, e := range rows {
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	leftWindows := func() []string {
+		have, err := s.Counters().Read(ctx, windows)
+		noErr(t, err, "Read")
+		return slices.Sorted(maps.Keys(have))
+	}
+	future := time.Now().Add(time.Hour)
+	for _, c := range []struct{ limit, went, left int }{{3, 3, 1}, {1, 1, 0}, {1, 0, 0}} {
+		n, err := s.Objects().Prune(ctx, future, c.limit)
+		noErr(t, err, "Objects.Prune")
+		equal(t, n, c.went, "the objects one call removes")
+		equal(t, leftObjects(), c.left, "the objects left")
+		n, err = s.Journal().Prune(ctx, at.Add(time.Hour), c.limit)
+		noErr(t, err, "Journal.Prune")
+		equal(t, n, c.went, "the events one call removes")
+		truth(t, slices.Equal(leftEvents(), events[4-c.left:]), "the newest events are left")
+		n, err = s.Counters().Prune(ctx, at.Add(time.Hour), c.limit)
+		noErr(t, err, "Counters.Prune")
+		equal(t, n, c.went, "the windows one call removes")
+		truth(t, slices.Equal(leftWindows(), windows[4-c.left:]), "the windows that ended last are left")
+	}
 }
 
 func putKeepsNoValue(t *testing.T, s store.Store) {
@@ -801,10 +905,10 @@ func noneWindowIsNeverPruned(t *testing.T, s store.Store) {
 	// A later Add does not move the window's end.
 	_, err = s.Counters().Add(ctx, "key:k:spend:window", 1, time.Now().Add(time.Hour))
 	noErr(t, err, "Add window again")
-	n, err := s.Counters().Prune(ctx, past.Add(-time.Second))
+	n, err := s.Counters().Prune(ctx, past.Add(-time.Second), 0)
 	noErr(t, err, "Prune before the window")
 	equal(t, n, 0, "nothing lapsed yet")
-	n, err = s.Counters().Prune(ctx, time.Now())
+	n, err = s.Counters().Prune(ctx, time.Now(), 0)
 	noErr(t, err, "Prune")
 	equal(t, n, 1, "the lapsed window goes")
 	read, err := s.Counters().Read(ctx, []string{"key:k:spend:none", "key:k:spend:window"})
@@ -812,7 +916,7 @@ func noneWindowIsNeverPruned(t *testing.T, s store.Store) {
 	equal(t, read["key:k:spend:none"], 5, "the none window stays")
 	_, present := read["key:k:spend:window"]
 	truth(t, !present, "the pruned window is gone")
-	n, err = s.Counters().Prune(ctx, time.Now().Add(24*365*time.Hour))
+	n, err = s.Counters().Prune(ctx, time.Now().Add(24*365*time.Hour), 0)
 	noErr(t, err, "Prune far ahead")
 	equal(t, n, 0, "a zero expiresAt is never pruned")
 }
@@ -1162,7 +1266,7 @@ func endedContextIsAnswered(t *testing.T, s store.Store) {
 		"Objects.PutStatus": func() error {
 			return s.Objects().PutStatus(ctx, v1.KindProvider, p.Status.ID, store.ProviderObserved{})
 		},
-		"Objects.Prune":      func() error { _, err := s.Objects().Prune(ctx, time.Now()); return err },
+		"Objects.Prune":      func() error { _, err := s.Objects().Prune(ctx, time.Now(), 0); return err },
 		"Keys.Put":           func() error { return s.Keys().Put(ctx, "key_1", hash(1)) },
 		"Keys.ByHash":        func() error { _, err := s.Keys().ByHash(ctx, hash(1)); return err },
 		"Keys.Delete":        func() error { return s.Keys().Delete(ctx, "key_1") },
@@ -1173,7 +1277,7 @@ func endedContextIsAnswered(t *testing.T, s store.Store) {
 		"Credentials.List":   func() error { _, err := s.Credentials().List(ctx); return err },
 		"Counters.Add":       func() error { _, err := s.Counters().Add(ctx, "k", 1, time.Time{}); return err },
 		"Counters.Read":      func() error { _, err := s.Counters().Read(ctx, []string{"k"}); return err },
-		"Counters.Prune":     func() error { _, err := s.Counters().Prune(ctx, time.Now()); return err },
+		"Counters.Prune":     func() error { _, err := s.Counters().Prune(ctx, time.Now(), 0); return err },
 		"Leases.Acquire":     func() error { _, err := s.Leases().Acquire(ctx, "discovery", "a", time.Second); return err },
 		"Leases.Release":     func() error { return s.Leases().Release(ctx, "discovery", "a") },
 		"Journal.Append": func() error {
@@ -1186,7 +1290,7 @@ func endedContextIsAnswered(t *testing.T, s store.Store) {
 		"Journal.Drop":        func() error { return s.Journal().Drop(ctx, "evt_1") },
 		"Journal.ByObject":    func() error { _, _, err := s.Journal().ByObject(ctx, "key_1", store.Page{}); return err },
 		"Journal.Since":       func() error { _, err := s.Journal().Since(ctx, 0, 0); return err },
-		"Journal.Prune":       func() error { _, err := s.Journal().Prune(ctx, time.Now()); return err },
+		"Journal.Prune":       func() error { _, err := s.Journal().Prune(ctx, time.Now(), 0); return err },
 		"Tunnels.Register": func() error {
 			return s.Tunnels().Register(ctx, store.Tunnel{ProviderID: "prv_1", Session: "tun_1"}, time.Second)
 		},
@@ -1207,4 +1311,101 @@ func endedContextIsAnswered(t *testing.T, s store.Store) {
 	for name, call := range calls {
 		wantErr(t, call(), context.Canceled, name)
 	}
+}
+
+// journalPruneKeepsTheNewest: Prune removes acknowledged rows alone, a row
+// still waiting for delivery stays whatever its age, and the newest
+// acknowledged row stays too, so the row appended after a Prune has a
+// number no reader has passed.
+func journalPruneKeepsTheNewest(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	at := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
+	add := func(id, object string) int64 {
+		t.Helper()
+		_, err := s.Journal().Append(ctx, store.Event{ID: id, ObjectID: object, Type: "key.updated", At: at})
+		noErr(t, err, "Append "+id)
+		rows, err := s.Journal().Since(ctx, 0, 0)
+		noErr(t, err, "Since")
+		return rows[len(rows)-1].GSeq
+	}
+	left := func() []string {
+		t.Helper()
+		rows, err := s.Journal().Since(ctx, 0, 0)
+		noErr(t, err, "Since")
+		out := []string{}
+		for _, e := range rows {
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	for _, id := range []string{"evt_1", "evt_2", "evt_3"} {
+		add(id, "key_a")
+	}
+	last := add("evt_4", "key_b")
+	for _, id := range []string{"evt_1", "evt_2", "evt_4"} {
+		noErr(t, s.Journal().Acknowledge(ctx, id), "Acknowledge "+id)
+	}
+	n, err := s.Journal().Prune(ctx, at.Add(-time.Microsecond), 0)
+	noErr(t, err, "Prune before the rows")
+	equal(t, n, 0, "a row after before stays")
+	n, err = s.Journal().Prune(ctx, at, 0)
+	noErr(t, err, "Prune")
+	equal(t, n, 2, "the acknowledged rows but the newest go")
+	truth(t, slices.Equal(left(), []string{"evt_3", "evt_4"}), "the pending row and the newest are left")
+	waiting, err := s.Journal().PendingCount(ctx)
+	noErr(t, err, "PendingCount")
+	equal(t, waiting, 1, "the pending row still counts")
+	due, err := s.Journal().Pending(ctx, 0)
+	noErr(t, err, "Pending")
+	truth(t, len(due) == 1 && due[0].ID == "evt_3", "the pending row is still delivered")
+
+	// A row given up on after the newest acknowledged one is dropped, and
+	// the journal still holds a row to number the next one from.
+	noErr(t, s.Journal().Acknowledge(ctx, "evt_3"), "Acknowledge evt_3")
+	add("evt_5", "key_c")
+	_, err = s.Journal().Prune(ctx, at, 0)
+	noErr(t, err, "Prune with a newer pending row")
+	noErr(t, s.Journal().Drop(ctx, "evt_5"), "Drop")
+	truth(t, slices.Equal(left(), []string{"evt_4"}), "the newest acknowledged row is left")
+	truth(t, add("evt_6", "key_d") > last, "the next row's number is past the ones read before")
+}
+
+// readersStartAtTheOldestRow: a reader that names a sequence whose row, and
+// rows after it, are pruned goes on at the oldest row left and ends, in
+// global order and in one object's.
+func readersStartAtTheOldestRow(t *testing.T, s store.Store) {
+	ctx := t.Context()
+	at := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 6 {
+		e := store.Event{ID: "evt_" + strconv.Itoa(i), ObjectID: "key_a", Type: "key.updated", At: at.AddDate(0, 0, i)}
+		_, err := s.Journal().Append(ctx, e)
+		noErr(t, err, "Append")
+		noErr(t, s.Journal().Acknowledge(ctx, e.ID), "Acknowledge")
+	}
+	first, cursor, err := s.Journal().ByObject(ctx, "key_a", store.Page{Limit: 1})
+	noErr(t, err, "the first page")
+	equal(t, first[0].ID, "evt_0", "the first row")
+	n, err := s.Journal().Prune(ctx, at.AddDate(0, 0, 3), 0)
+	noErr(t, err, "Prune")
+	equal(t, n, 4, "the first four go")
+
+	for _, after := range []int64{0, first[0].GSeq} {
+		var got []string
+		for pages := 0; ; pages++ {
+			truth(t, pages < 5, "a tail ends")
+			rows, err := s.Journal().Since(ctx, after, 1)
+			noErr(t, err, "Since")
+			if len(rows) == 0 {
+				break
+			}
+			got, after = append(got, rows[0].ID), rows[0].GSeq
+		}
+		truth(t, slices.Equal(got, []string{"evt_4", "evt_5"}), "a tail reads every row left")
+	}
+	rows, next, err := s.Journal().ByObject(ctx, "key_a", store.Page{Limit: 1, Cursor: cursor})
+	noErr(t, err, "the page after a pruned row")
+	truth(t, len(rows) == 1 && rows[0].ID == "evt_4", "the page starts at the oldest row left")
+	rows, next, err = s.Journal().ByObject(ctx, "key_a", store.Page{Limit: 1, Cursor: next})
+	noErr(t, err, "the last page")
+	truth(t, len(rows) == 1 && rows[0].ID == "evt_5" && next == "", "the pages end")
 }
