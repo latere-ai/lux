@@ -6,6 +6,20 @@ refused before it is pushed.
 
 ## Unreleased
 
+### Changed
+
+- **Old history is deleted after 13 months.** The rows of deleted objects,
+  delivered events, and ended spend windows stayed in the database forever.
+  Each now goes 13 calendar months after the deletion, the event, or the end of
+  the window, and no setting changes that. The first deletion runs when the new
+  version starts, so export any older history you want to keep before you
+  upgrade. It takes a thousand rows at a time on one replica, a million rows
+  took about ten seconds on a laptop, and it logs the counts in one line,
+  `history: deleted old rows`. An event that still waits for your sink stays,
+  as do the lifetime totals of a Key and usage rows, which
+  `LUX_USAGE_RETENTION` alone decides about. Without `LUX_EVENTS_URL` no event
+  counts as delivered, so events and the deleted objects they name stay.
+
 ## v0.26.0 - 2026-12-22
 
 ### Changed

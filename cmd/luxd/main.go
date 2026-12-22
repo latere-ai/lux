@@ -310,6 +310,11 @@ func serveCmd(ctx context.Context, args []string, getenv config.Getenv, stdout, 
 	if len(cfg.UsageRetention) > 0 {
 		_, _ = fmt.Fprintf(stdout, "luxd: usage: %d retention rule(s), rolled up hourly on the replica holding the usage lease\n", len(cfg.UsageRetention))
 	}
+	// The deletion of the store's old rows on the replica holding the same
+	// lease, which no setting turns off.
+	history := serve.NewHistory(serve.HistoryOptions{Store: st, Logger: logger})
+	jobs.Go(func() { history.Run(jobsCtx) })
+	_, _ = fmt.Fprintf(stdout, "luxd: history: deleted objects, delivered events, and ended spend windows are kept %d months, then deleted daily on the replica holding the usage lease\n", serve.HistoryMonths)
 	if exporter != nil {
 		jobs.Go(func() { exporter.Run(jobsCtx) })
 	}

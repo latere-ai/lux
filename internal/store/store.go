@@ -236,8 +236,8 @@ type Counters interface {
 }
 
 // Leases name the jobs that must run on one replica at a time: discovery,
-// health, journal, and usage, each with a TTL of LeaseTTL renewed at a
-// third of it. Acquire by the holder that already holds the lease
+// health, journal, and usage, which the roll-up and the deletion of old rows
+// share, each with a TTL of LeaseTTL renewed at a third of it. Acquire by the holder that already holds the lease
 // renews it and answers true; by another holder it answers true only
 // once the row lapsed. Release by a holder that does not hold the lease
 // changes nothing.

@@ -147,6 +147,22 @@ func TestServeStartsTheJobs(t *testing.T) {
 	}
 }
 
+// TestServeNamesHowLongHistoryStays: the start-up log names the period old
+// rows are kept, in every mode, and the deletion that runs at start on an
+// empty store logs nothing.
+func TestServeNamesHowLongHistoryStays(t *testing.T) {
+	srv := startServe(t, nil)
+	if want := "luxd: history: deleted objects, delivered events, and ended spend windows are kept 13 months, then deleted daily"; !strings.Contains(srv.out.String(), want) {
+		t.Fatalf("no history line in:\n%s", srv.out.String())
+	}
+	if code := srv.stop(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if strings.Contains(srv.errOut.String(), "history:") {
+		t.Fatalf("the deletion logged on an empty store:\n%s", srv.errOut.String())
+	}
+}
+
 // TestServeStartsTheMeteringFlush is spec 009's wiring at the process:
 // the Limiter's and the Recorder's flush loops start with the jobs on
 // LUX_METERING_FLUSH, the start-up log names the interval, and a stop

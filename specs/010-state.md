@@ -401,8 +401,9 @@ is `invalid_field` at `cursor` there, and `ErrNested` is a programming
 error a test catches. A name is unique per kind in an installation among
 objects that are not deleted ([[003-manifest-contract]]), which is what
 backs `ErrNameTaken` and what lets a name be reused after a delete.
-Lease names are `discovery`, `health`, `journal`, and `usage`; every TTL
-is 15 seconds and a holder renews at a third of it. Every method of
+Lease names are `discovery`, `health`, `journal`, and `usage`, which the
+roll-up and the deletion of old rows share; every TTL is 15 seconds and a
+holder renews at a third of it. Every method of
 every collection, and `Transact` and `Ready`, counts one
 `lux_store_operations_total` with `op` its name as
 `Collection.Method`, `Objects.Put`, and `result` `ok`, `conflict`, or
@@ -521,6 +522,33 @@ writes. `Acquire` on `leases` is the same shape with a predicate on
 id = $1 AND version = $2` whose zero rows affected is
 `ErrVersionConflict`, and `Rewrap` on `credentials` the same over
 `version`.
+
+#### Old rows
+
+Three collections hold rows that only tell what was: an object after its
+delete, an event after its acknowledgment, and a spend window after its
+end. Each is kept 13 calendar months, `serve.HistoryMonths`, the one
+period for all three, and then deleted by `serve.History` through the
+collection's `Prune`. The job runs at start and every day on the replica
+holding the `usage` lease, in batches of a thousand rows, one statement
+each, and renews the lease before every batch, so a first run over years
+of rows holds one connection of the pool for a fraction of a second at a time. It
+logs the counts of a pass that deleted anything. No variable configures it.
+
+What stays longer, and why:
+
+- An event that is not acknowledged, whatever its age, and the deleted
+  object it names. With no sink nothing is acknowledged, so neither goes
+  until an installation names one ([[012-request-log-and-events]]).
+- The newest acknowledged event. `gseq` is the table's maximum plus one,
+  so an empty journal would hand out numbers the tails have passed. The
+  per-object `seq` starts at 1 again once every row of the object is gone.
+- A counter with no `expires_at`: a Key's lifetime totals, a `none`
+  window, and the moment the sink was first set.
+
+An open window is never due. A row's `expires_at` is the end of the window
+that created it, a later and longer window of the same start goes on in the
+same row, and the longest window, `v1.WindowMax`, is a year.
 
 #### Migrations
 
@@ -798,6 +826,7 @@ cost, and the aggregate columns' meaning
 | `PutStatus` changes no member of the control plane's column and `Put` changes no member of the observed column, for every member in the table by kind; a read merges both | `TestStatusHalvesAreSeparate`, table-driven over the members | passing |
 | `Transact` commits an object, its journal row, and its hash or credential together, and a failure inside `fn` leaves none of them; a nested `Transact` is `ErrNested` | `TestTransactIsAtomic`, `TestTransactRefusesNesting` | passing |
 | `List` returns a kind ordered by name; a cursor resumes after the last name, a cursor from another kind or filter is `ErrInvalidCursor`, and `Filter.Provider` returns exactly the Models with a target on that Provider | `TestListOrderAndCursor`, `TestFilterByProvider` | passing |
+| A deleted object, an acknowledged event, and an ended spend window go 13 calendar months later and not before, in batches, on the replica holding the `usage` lease alone; a pending event, the object it names, the newest acknowledged event, an open or endless window, and a live object that has taken a deleted one's name stay, and every tail goes on at the oldest row left | `TestHistory`, `TestPostgresHistory`, `TestPruneInBatches`, `TestJournalPruneKeepsTheNewest`, `TestReadersStartAtTheOldestRow`, `TestPruneLeavesAReusedName`, and at the process `TestPostgresServeDeletesOldHistory` | passing |
 | `Add` under a thousand concurrent callers loses no delta and returns a total that equals their sum; a zero `expiresAt` is never pruned | `TestCountersAreAtomic`, `TestNoneWindowIsNeverPruned` | passing |
 | A lease is held by one holder; a second acquires only after the TTL lapses; the holder's own `Acquire` renews without losing it | `TestLeases` | passing |
 | `Since` returns every event after a global sequence in order, across objects, and a tailing replica misses none; `Pending` returns at most one event per object, the oldest `Seq` first | `TestJournalTail`, `TestPendingIsOnePerObject` | passing |

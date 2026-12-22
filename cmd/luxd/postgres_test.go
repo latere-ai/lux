@@ -11,8 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"latere.ai/x/lux/internal/secrets"
+	"latere.ai/x/lux/internal/store"
 	"latere.ai/x/lux/internal/store/postgres"
 	"latere.ai/x/lux/internal/store/postgres/pgtest"
 )
@@ -64,6 +66,59 @@ func TestPostgresServeSelectsTheStore(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := run(t.Context(), nil, env(serveEnv(t, map[string]string{"LUX_DB_URL": dbURL})), io.Discard, &errOut); code != 1 || !strings.Contains(errOut.String(), "dirty") {
 		t.Fatalf("a dirty schema: exit %d, stderr %q", code, errOut.String())
+	}
+}
+
+// TestPostgresServeDeletesOldHistory: serve starts the deletion of old rows
+// with the jobs, with no setting, and logs what went; what is younger than
+// the period, or still waiting for the sink, is there after it. The roll-up
+// runs beside it under the same lease, which one process holds for both.
+func TestPostgresServeDeletesOldHistory(t *testing.T) {
+	ctx := t.Context()
+	dbURL := pgtest.URL(t)
+	st, _, err := postgres.Connect(ctx, postgres.Options{URL: dbURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	old, now := time.Now().AddDate(-2, 0, 0), time.Now()
+	for _, e := range []store.Event{{ID: "evt_old", At: old}, {ID: "evt_waiting", At: old}, {ID: "evt_young", At: now}} {
+		e.ObjectID, e.Type = "key_1", "key.updated"
+		if _, err := st.Journal().Append(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if e.ID == "evt_waiting" {
+			continue
+		}
+		if err := st.Journal().Acknowledge(ctx, e.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for key, ends := range map[string]time.Time{"key:key_1:spend:1": old, "key:key_1:spend:2": now, "key:key_1:spend:none": {}} {
+		if _, err := st.Counters().Add(ctx, key, 1, ends); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := startServe(t, map[string]string{"LUX_DB_URL": dbURL, "LUX_USAGE_RETENTION": `[{"hourly": "2160h"}]`})
+	waitFor(t, srv.errOut, "history: deleted old rows")
+	if code := srv.stop(); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if got := srv.errOut.String(); !strings.Contains(got, `"deleted_objects":0,"events":1,"spend_windows":1`) || strings.Contains(got, "history: a deletion pass failed") {
+		t.Errorf("the log:\n%s", got)
+	}
+	for what, c := range map[string]struct {
+		sql  string
+		want int
+	}{
+		"the delivered event":    {`SELECT count(*) FROM journal WHERE id = 'evt_old'`, 0},
+		"the other events":       {`SELECT count(*) FROM journal WHERE id IN ('evt_waiting', 'evt_young')`, 2},
+		"the ended spend window": {`SELECT count(*) FROM counters WHERE key = 'key:key_1:spend:1'`, 0},
+		"the other counters":     {`SELECT count(*) FROM counters WHERE key IN ('key:key_1:spend:2', 'key:key_1:spend:none')`, 2},
+	} {
+		if got := pgtest.Count(t, dbURL, c.sql); got != c.want {
+			t.Errorf("%s: %d rows, want %d", what, got, c.want)
+		}
 	}
 }
 

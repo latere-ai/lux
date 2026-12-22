@@ -450,9 +450,10 @@ What other specs take from here:
 - [release and installation](.archive/017-release-and-installation.md): the `events` row of `luxd check` is
   `events.NewSink(...).Ping(ctx)`; the `requestlog` row writes and
   deletes one object through the same `s3.Client` the exporter uses.
-- [[010-state]]: nothing prunes the journal yet, so acknowledged rows
-  stay until `Journal.Prune` has a caller. The holder's pending count
-  is `Journal.PendingCount`, which reads the unacknowledged rows alone.
+- [[010-state]]: an acknowledged row stays 13 calendar months from its
+  `at` and is then deleted, but for the newest one; a row that is not
+  acknowledged stays whatever its age. The holder's pending count is
+  `Journal.PendingCount`, which reads the unacknowledged rows alone.
 - [[009-usage-and-metering]]: `TestRequestsSource` can run once
   [[011-api]] takes the reader.
 
