@@ -1,0 +1,26 @@
+{
+  "apiVersion": "lux.latere.ai/v1beta1",
+  "kind": "Budget",
+  "metadata": {
+    "name": "dev"
+  },
+  "spec": {
+    "amount": "10",
+    "currency": "USD",
+    "window": "month",
+    "hard": true
+  },
+  "status": {
+    "id": "bud_01MAFDW8S6502FZ0TWYP4WHXSB",
+    "version": 1,
+    "owner": "http://127.0.0.1:9106|dev",
+    "state": "Open",
+    "spent": "0",
+    "remaining": "10",
+    "resetsAt": "2027-01-01T00:00:00Z",
+    "keys": 1,
+    "createdAt": "2026-12-22T17:48:07.846726548Z",
+    "updatedAt": "2026-12-22T17:48:07.846831321Z",
+    "warnings": []
+  }
+}

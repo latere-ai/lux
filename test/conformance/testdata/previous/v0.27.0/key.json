@@ -1,0 +1,52 @@
+{
+  "apiVersion": "lux.latere.ai/v1beta1",
+  "kind": "Key",
+  "metadata": {
+    "name": "dev"
+  },
+  "spec": {
+    "models": [
+      "*"
+    ],
+    "limits": {
+      "requestsPerMinute": 0,
+      "tokensPerMinute": 0
+    },
+    "budget": "dev",
+    "allowUnpriced": false,
+    "passthrough": false,
+    "disabled": false
+  },
+  "status": {
+    "id": "key_01MAFDW8VP9SHD4KXK7W86S43B",
+    "version": 1,
+    "owner": "http://127.0.0.1:9106|dev",
+    "prefix": "lux_6Ql0f2F3",
+    "state": "Active",
+    "selectors": [
+      {
+        "selector": "*",
+        "matched": [
+          "stub-anthropic",
+          "stub-gemini",
+          "stub-lux",
+          "stub-openai"
+        ]
+      }
+    ],
+    "budget": {
+      "name": "dev",
+      "id": "bud_01MAFDW8S6502FZ0TWYP4WHXSB"
+    },
+    "usage": {
+      "total": {
+        "requests": 0,
+        "tokens": 0,
+        "spend": "0"
+      }
+    },
+    "createdAt": "2026-12-22T17:48:07.925270438Z",
+    "updatedAt": "2026-12-22T17:48:07.926158503Z",
+    "warnings": []
+  }
+}
