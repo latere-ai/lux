@@ -183,9 +183,9 @@ Jitter: 1}.Delay(attempt)` written into the row's `next_attempt_at`
 through `Journal.Defer`, for 24 hours from the row's `at`, after which
 the event is dropped through `Journal.Drop` with an `ERROR` line naming
 its id and type ([[019-observability]]). `lux_events_pending` is the
-count of unacknowledged rows, counted by the lease holder at the end of
-each tick by paging `Journal.Since`, because the journal contract has
-no count, and published by the holder alone.
+count of unacknowledged rows, which the lease holder reads through
+`Journal.PendingCount` at the end of each tick, published by the holder
+alone.
 
 Delivery is ordered per object id: a row that is failing holds the rows
 behind it for that object and no other, so a sink sees
