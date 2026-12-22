@@ -113,7 +113,7 @@ func (c *call) streamPassthrough(ctx context.Context, t Target, resp *http.Respo
 	}
 	sn.Close()
 	usage, _ := sn.Usage()
-	c.tokens = c.tokensOf(usage, err == nil)
+	c.tokens = c.tokensOf(usage)
 	if err != nil {
 		return c.endStream(c.streamFailure(ctx, err))
 	}
@@ -169,7 +169,7 @@ func (c *call) streamTranslated(ctx context.Context, t Target, resp *http.Respon
 	} else {
 		usage, err = b.StreamResponse(c.w, body, opts)
 	}
-	c.tokens = c.tokensOf(usage, err == nil)
+	c.tokens = c.tokensOf(usage)
 	if err != nil {
 		return c.endStream(c.bridgeFailure(ctx, err))
 	}

@@ -585,7 +585,7 @@ func (c *call) respondWhole(ctx context.Context, t Target, m mode, resp *http.Re
 			body = bridge.SetModel(body, c.model.Metadata.Name)
 		}
 		usage, _ := bridge.UsageOf(wireOf(td), body)
-		c.tokens = c.tokensOf(usage, true)
+		c.tokens = c.tokensOf(usage)
 	case m == modeTranslate:
 		b, f := c.bridgeFor(ctx, t)
 		if f != nil {
@@ -596,7 +596,7 @@ func (c *call) respondWhole(ctx context.Context, t Target, m mode, resp *http.Re
 			return c.bridgeFailure(ctx, err)
 		}
 		body = out
-		c.tokens = c.tokensOf(usage, true)
+		c.tokens = c.tokensOf(usage)
 		c.w.Header().Set("Content-Type", "application/json")
 	case m == modeEstimate:
 	}

@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"latere.ai/x/pkg/llmdialect/tokencount"
-
 	v1 "latere.ai/x/lux/manifest/v1"
 )
 
@@ -263,9 +261,8 @@ const (
 )
 
 // TestAnswerWithoutUsageIsEstimated: a request whose upstream reports no
-// usage is recorded and settled on the estimates of its input and of the
-// output it got, on a translated route as on a passthrough, whole and
-// streamed.
+// usage is recorded and settled on the estimate, on a translated route as
+// on a passthrough, whole and streamed.
 func TestAnswerWithoutUsageIsEstimated(t *testing.T) {
 	for _, tc := range []struct {
 		path string
@@ -284,8 +281,8 @@ func TestAnswerWithoutUsageIsEstimated(t *testing.T) {
 				t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
 			}
 			got := w.recorder.last(t).Tokens
-			if want := (Tokens{Input: w.limiter.last().InputTokens, Output: tokencount.Bytes(int64(len("hi there"))), Estimated: true}); got != want || got.Input <= 0 {
-				t.Errorf("%s, stream %v: %+v, want %+v", tc.path, stream, got, want)
+			if !got.Estimated || got.Input <= 0 || got.Input != w.limiter.last().InputTokens {
+				t.Errorf("%s, stream %v: %+v, want the %d reserved input tokens", tc.path, stream, got, w.limiter.last().InputTokens)
 			}
 			if settled := w.limiter.lease.settled; len(settled) != 1 || settled[0] != got {
 				t.Errorf("%s, stream %v: settled on %+v, recorded %+v", tc.path, stream, settled, got)
@@ -296,8 +293,7 @@ func TestAnswerWithoutUsageIsEstimated(t *testing.T) {
 
 // TestDisconnectBeforeTheUsage: a caller that reads the answer and goes
 // away before the stream reports its usage is recorded and settled on the
-// estimates of its input and of the output it got, on a translated route as
-// on a passthrough.
+// estimate, on a translated route as on a passthrough.
 func TestDisconnectBeforeTheUsage(t *testing.T) {
 	const words = 50
 	for _, tc := range []struct{ path, body string }{
@@ -333,48 +329,11 @@ func TestDisconnectBeforeTheUsage(t *testing.T) {
 		go func() { _, _ = io.Copy(io.Discard, pr) }()
 		<-done
 		got := w.recorder.last(t)
-		want := Tokens{Input: w.limiter.last().InputTokens, Output: tokencount.Bytes(words * int64(len("word "))), Estimated: true}
-		if got.Error != ClientClosed || got.Tokens != want || want.Input <= 0 {
-			t.Errorf("%s: %s %+v, want %+v", tc.path, got.Error, got.Tokens, want)
+		if got.Error != ClientClosed || !got.Tokens.Estimated || got.Tokens.Input <= 0 || got.Tokens.Input != w.limiter.last().InputTokens {
+			t.Errorf("%s: %s %+v, want the %d reserved input tokens", tc.path, got.Error, got.Tokens, w.limiter.last().InputTokens)
 		}
 		if settled := w.limiter.lease.settled; len(settled) != 1 || settled[0] != got.Tokens {
 			t.Errorf("%s: settled on %+v, recorded %+v", tc.path, settled, got.Tokens)
-		}
-	}
-}
-
-// TestBrokenStreamCountsWhatWasDelivered: Anthropic reports a first output
-// count before the output and the whole one at the end. A stream that breaks
-// off between them keeps the input it reported and counts the output that
-// was delivered; one that ends whole keeps the count it reported.
-func TestBrokenStreamCountsWhatWasDelivered(t *testing.T) {
-	text := strings.Repeat("word ", 40)
-	head := "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-3\",\"content\":[],\"usage\":{\"input_tokens\":9,\"output_tokens\":1}}}\n\n" +
-		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"" + text + "\"}}\n\n"
-	tail := "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
-		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":7}}\n\n" +
-		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
-	for _, tc := range []struct{ path, body string }{
-		{"/anthropic/v1/messages", messagesBody("claude", true)},
-		{"/openai/v1/chat/completions", chatBody("claude", true)},
-	} {
-		w := newWorld(t)
-		w.anthropic.respond(func(rw http.ResponseWriter, _ *http.Request) {
-			rw.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(rw, head)
-			_ = http.NewResponseController(rw).Flush()
-			panic(http.ErrAbortHandler)
-		})
-		w.post(tc.path, tc.body)
-		want := Tokens{Input: 9, Output: tokencount.Bytes(int64(len(text))), Estimated: true}
-		if got := w.recorder.last(t); got.Error != CodeUpstreamError || got.Tokens != want {
-			t.Errorf("%s, broken off: %s %+v, want %+v", tc.path, got.Error, got.Tokens, want)
-		}
-		w.anthropic.respondSSE(head, tail)
-		w.post(tc.path, tc.body)
-		if got := w.recorder.last(t); got.Status != StatusOK || got.Tokens != (Tokens{Input: 9, Output: 7}) {
-			t.Errorf("%s, whole: %s %+v", tc.path, got.Status, got.Tokens)
 		}
 	}
 }

@@ -125,7 +125,7 @@ is that spec's edit to make.
 |---|---|---|
 | the upstream's own usage | the response carries the dialect's usage members | `estimated: false` |
 | a stream's own usage | the members are read as the last value of each across the stream; an `/openai` chat completion stream carries them because [[004-request-path]] sets `stream_options.include_usage` on the way out | `estimated: false` |
-| an estimate | the response carries none, or a stream ended before the frame that reports it last | `estimated: true` |
+| an estimate | the response carries none, or a stream ended before its usage frame | `estimated: true` |
 
 On a translated route the counts come from the `bridge.Usage` that
 `llmdialect/bridge`'s `Response` and `Stream` return, filled from
@@ -156,16 +156,12 @@ table adds it.
 When the upstream reports nothing, `tokens.input` is
 `llmdialect/bridge.CountTokensFor` over the request in the route's
 dialect, which is `tokencount.Estimate` over the decoded request, and
-`tokens.output` is `bridge.Usage.OutputEstimate`, which is
-`tokencount.Bytes` over the text, the thinking and the tool arguments
-that were delivered to the caller: a quarter of their bytes. A stream
-that breaks off, by the upstream or because its caller left, may have
-reported a first output count and never the last, so its output is the
-larger of the count and the estimate, and its input is the reported one.
-A stream that ends whole keeps what was reported. The record marks a
-block with either estimate in it `estimated` rather than pretending that
-the two are the same number, and a reader can check the figure against
-the answer. An opaque route names no Model and has no
+`tokens.output` is `0`, because no exported estimator
+counts a response and inventing one would put a number nobody can
+audit into a bill. `tokencount`'s own documentation says metering uses
+the upstream's reported usage and never the estimate, which is why the
+record marks the whole token block `estimated` rather than pretending
+the two are the same number. An opaque route names no Model and has no
 intermediate request: it records zero tokens with `estimated: true` and
 `cost.priced` false, which is what [[004-request-path]] means by a
 request it cannot price.
@@ -557,7 +553,7 @@ DDL ([[010-state]]); which target a request reached
 | A corpus of pricings and token counts produces the golden costs, including the half-up boundary and `per` of 1, 1000, and 1000000 | `TestCostGolden`, table-driven | passing, `metering` |
 | Cached input tokens are billed once, at the cached price, on each of the four dialects and on both a translated route and a passthrough | `TestCachedInputIsNotBilledTwice` | passing: the arithmetic in `metering`, the four dialects as passthroughs and four translations through `gateway.New` in `internal/serve` |
 | Reasoning tokens are recorded and are not a term in the cost | `TestReasoningIsNotBilled` | passing, `metering`, and on the `lux` upstream's record in `internal/serve` |
-| An upstream that reports no usage yields `estimated: true`, an input count from the estimator, and an output count from the length of what was delivered, on a stream that ended before its usage as well; an opaque route yields zero tokens, `estimated: true`, and `priced: false` | `TestEstimatedTokensAreMarked`, `TestOpaqueRouteIsUnpriced`, `TestAnswerWithoutUsageIsEstimated`, `TestDisconnectBeforeTheUsage`, `TestBrokenStreamCountsWhatWasDelivered` | passing, `internal/serve`, and the last three in `gateway`; the count route's unpriced record is in the first |
+| An upstream that reports no usage yields `estimated: true`, an input count from the estimator, and an output count of zero; an opaque route yields zero tokens, `estimated: true`, and `priced: false` | `TestEstimatedTokensAreMarked`, `TestOpaqueRouteIsUnpriced` | passing, `internal/serve`; the count route's unpriced record is in the first |
 | A duration window's key is the same for every instant inside it and differs across the boundary; `month` resets on the first UTC; `none` never resets; the totals' key carries the word `none` | `TestWindowBoundaries` | passing, `metering`, beside [[007-keys-and-limits]]'s `TestWindowEpochs` and `TestCounterKeyScheme` |
 | Three replicas spending against one hard limit at ten requests a second each with a one-cent request and a one-second flush overshoot by no more than `(R − 1) × F × T × C + C`, twenty-one cents, over a hundred runs; one replica by no more than one request | `TestTwoReplicaOvershootIsBounded` | passing, `internal/serve`: the twenty-one cents and the one request as figures, two replicas over twenty runs held to the bound; the hundred runs of three replicas are [[007-keys-and-limits]]'s `TestOvershootBound` |
 | A rate limit admits `replicas` times its value across replicas and its value on one | `TestRateWindowIsPerReplica` | passing, `internal/serve` |
