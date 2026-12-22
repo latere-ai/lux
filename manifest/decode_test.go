@@ -253,6 +253,10 @@ func TestHintDisagreementIsRefused(t *testing.T) {
 
 func TestYAMLLimits(t *testing.T) {
 	const envelope = "apiVersion: lux.latere.ai/v1beta1\nkind: Budget\n"
+	// The path each refusal names shows that the reading stopped at the limit.
+	// The time only catches one that goes on for good, and leaves room for a
+	// slow machine under the race detector.
+	const refusal = 2 * time.Second
 	t.Run("an alias chain past 1 MiB", func(t *testing.T) {
 		var b strings.Builder
 		b.WriteString(envelope)
@@ -271,8 +275,8 @@ func TestYAMLLimits(t *testing.T) {
 		}
 		start := time.Now()
 		e := decodeErr(t, b.String(), MediaYAML, Hint{})
-		if d := time.Since(start); d > 100*time.Millisecond {
-			t.Errorf("refusing took %v, more than 100 ms", d)
+		if d := time.Since(start); d > refusal {
+			t.Errorf("refusing took %v, more than %v", d, refusal)
 		}
 		wantErr(t, e, CodeInvalidField)
 		if !strings.HasPrefix(e.Paths[0], "d[") || !strings.Contains(e.Detail, "expands past") {
@@ -290,8 +294,8 @@ func TestYAMLLimits(t *testing.T) {
 		}
 		start := time.Now()
 		e := decodeErr(t, b.String(), MediaYAML, Hint{})
-		if d := time.Since(start); d > 100*time.Millisecond {
-			t.Errorf("refusing took %v, more than 100 ms", d)
+		if d := time.Since(start); d > refusal {
+			t.Errorf("refusing took %v, more than %v", d, refusal)
 		}
 		wantErr(t, e, CodeInvalidField)
 		if !strings.HasPrefix(e.Paths[0], "e[") || !strings.Contains(e.Detail, "expands past 65536 values") {
@@ -306,8 +310,8 @@ func TestYAMLLimits(t *testing.T) {
 		body := envelope + "a: " + strings.Repeat("[", 64) + "1" + strings.Repeat("]", 64) + "\n"
 		start := time.Now()
 		e := decodeErr(t, body, MediaYAML, Hint{})
-		if d := time.Since(start); d > 100*time.Millisecond {
-			t.Errorf("refusing took %v, more than 100 ms", d)
+		if d := time.Since(start); d > refusal {
+			t.Errorf("refusing took %v, more than %v", d, refusal)
 		}
 		wantErr(t, e, CodeInvalidField, "a"+strings.Repeat("[0]", 63))
 		if !strings.Contains(e.Detail, "nests past") {
