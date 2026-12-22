@@ -6,6 +6,8 @@ refused before it is pushed.
 
 ## Unreleased
 
+## v0.27.0 - 2026-12-22
+
 ### Changed
 
 - **Old history is deleted after 13 months.** The rows of deleted objects,
